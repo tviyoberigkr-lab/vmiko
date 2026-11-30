@@ -139,13 +139,13 @@ def main():
 
             print("\n[7] Вибір і картка")
             page.goto(BASE + "#/ex/m1-d1-03")
-            page.locator(".opt").nth(1).click(); page.click("[data-testid=check]")
+            page.locator(".opt[data-i='1']").click(); page.click("[data-testid=check]")  # data-i — індекс у файлі; показ перемішано
             check("неправильний варіант показує пояснення", page.locator(".explain.wrong").count() == 1)
-            page.locator(".opt").nth(2).click(); page.click("[data-testid=check]")
+            page.locator(".opt[data-i='2']").click(); page.click("[data-testid=check]")
             check("правильний варіант зараховано", page.locator("[data-testid=done]").count() == 1)
             page.goto(BASE + "#/ex/m1-d1-01")
             for _ in range(4): page.click("[data-testid=screen-next]")
-            page.locator(".opt").first.click(); page.locator("[data-act=check-choice]").click()
+            page.locator(".opt[data-i='0']").click(); page.locator("[data-act=check-choice]").click()
             check("картка: 4 екрани + контрольне питання зараховано", page.locator("[data-testid=done]").count() == 1)
             page.goto(BASE)
             prog = page.locator(".pmeta").first.inner_text()

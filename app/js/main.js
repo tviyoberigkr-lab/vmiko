@@ -174,7 +174,9 @@ function renderExercise(id) {
 }
 
 function optionsHtml(ex, options, chosen, revealed) {
-  return `<div class="options" role="radiogroup">${options.map((o, i) => {
+  // Порядок показу перемішується стабільно за id вправи; data-i лишається індексом у файлі, тож збережений вибір і перевірка не ламаються.
+  const order = shuffled(options.map((o, i) => [o, i]), ex.id + ':opts');
+  return `<div class="options" role="radiogroup">${order.map(([o, i]) => {
     const sel = chosen === i;
     let cls = 'opt';
     if (sel) cls += ' sel';
