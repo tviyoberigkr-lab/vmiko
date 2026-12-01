@@ -41,7 +41,7 @@ function check(name, cond, detail = '') {
 
   console.log('[контент треку ШІ]');
   const idx = JSON.parse(fs.readFileSync(path.join(ROOT, 'app/content/ai/index.json'), 'utf8'));
-  let n = 0, nCtx = 0, nFb = 0;
+  let n = 0, nCtx = 0, nFb = 0, nSave = 0;
   const ids = new Set();
   for (const d of idx.days) {
     const day = JSON.parse(fs.readFileSync(path.join(ROOT, 'app', d.file), 'utf8'));
@@ -57,6 +57,7 @@ function check(name, cond, detail = '') {
       check(`${e.id}: 3 підказки`, Array.isArray(e.hints) && e.hints.length === 3);
       check(`${e.id}: success`, typeof e.success === 'string' && e.success.length > 0);
       check(`${e.id}: minChars`, Number.isInteger(e.minChars) && e.minChars > 0);
+      if ('saveAs' in e) { nSave++; check(`${e.id}: saveAs — назва для бібліотеки`, typeof e.saveAs === 'string' && e.saveAs.length >= 3); }
       if ('forbidden' in e) {
         nFb++;
         check(`${e.id}: зразок не порушує forbidden`, P.forbiddenHits(e, e.sample).length === 0, JSON.stringify(P.forbiddenHits(e, e.sample)));
@@ -71,6 +72,7 @@ function check(name, cond, detail = '') {
   check('у треку 82 практики «напиши промпт»', n === 82, String(n));
   check('6 практик із готовим текстом (context)', nCtx === 6, String(nCtx));
   check('4 практики з забороненим (forbidden)', nFb === 4, String(nFb));
+  check('21 практика з saveAs (М3 д5, М5, М6 д5)', nSave === 21, String(nSave));
   console.log(`Результат: ${passed} пройдено, ${failed} провалено`);
   process.exit(failed ? 1 : 0);
 })();

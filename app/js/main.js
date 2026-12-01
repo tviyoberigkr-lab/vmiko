@@ -140,6 +140,7 @@ function renderHome() {
     <nav class="tracks" role="tablist" aria-label="Трек">${tabs}</nav>
     <main class="home" data-track="${state.track}">
       <p class="module">${esc(tr.moduleTitle)}</p>
+      ${state.track === 'ai' ? libraryLinkHtml() : ''}
       ${cont}
       ${days}
       <footer class="foot">
@@ -284,7 +285,8 @@ function promptBody(ex) {
     return `${task}
       <p class="lbl">Твій промпт:</p><pre class="prm-ro" data-testid="prm-mine">${esc(st.solution || text)}</pre>
       ${reviewHtml(ex, st.review)}
-      <section class="sample" data-testid="sample"><p class="lbl">Ось як можна було:</p><pre class="prm-ro">${esc(ex.sample)}</pre>${copyBtn(ex.sample, 'Скопіювати зразок')}</section>`;
+      <section class="sample" data-testid="sample"><p class="lbl">Ось як можна було:</p><pre class="prm-ro">${esc(ex.sample)}</pre>${copyBtn(ex.sample, 'Скопіювати зразок')}</section>
+      ${libraryBoxHtml(ex, st)}`;
   }
   const self = state.selfCheck[ex.id];
   return `${task}
@@ -294,6 +296,50 @@ function promptBody(ex) {
     ${self ? selfCheckHtml(ex, self) : `<div class="actions"><button class="btn primary" data-act="check-prompt" data-testid="check" ${promptReady(ex, text) && !state.busy ? '' : 'disabled'}>Перевірити</button></div>`}
     ${self ? '' : reviewHtml(ex, st.review)}
     ${hintsHtml(ex)}`;
+}
+
+/** Після зарахування вправи з saveAs: промпт уже в бібліотеці (додається сам) — або кнопка повернути. */
+function libraryBoxHtml(ex, st) {
+  if (!ex.saveAs) return '';
+  return st.saved
+    ? `<section class="lib-box" data-testid="lib-box"><p>✓ Промпт збережено в <a href="#/library" data-testid="lib-link">моїй бібліотеці</a> як «${esc(st.saved.title)}».</p><button class="btn link" data-act="lib-remove" data-id="${esc(ex.id)}">Прибрати з бібліотеки</button></section>`
+    : `<section class="lib-box" data-testid="lib-box"><button class="btn" data-act="lib-add" data-testid="lib-add">Додати в мою бібліотеку промптів</button></section>`;
+}
+
+/** Записати промпт у бібліотеку (поле saved стану вправи: зливається між вкладками й експортується з прогресом). */
+function saveToLibrary(ex) {
+  const st = store.exercise(ex.id);
+  const text = st.solution || st.code || '';
+  if (!ex.saveAs || !text.trim()) return;
+  store.updateExercise(ex.id, { saved: { title: ex.saveAs, text, at: new Date().toISOString() } });
+}
+
+function libraryLinkHtml() {
+  const n = Object.values(store.get().exercises).filter((x) => x && x.saved && x.saved.text).length;
+  return `<a class="btn lib-link" href="#/library" data-testid="library">📚 Моя бібліотека промптів${n ? ` (${n})` : ''}</a>`;
+}
+
+/** Сторінка «Моя бібліотека промптів»: усе, що зібрано з вправ із saveAs, у порядку курсу. */
+function renderLibrary() {
+  const items = [];
+  for (const day of (state.tracks.ai || { days: [] }).days) {
+    for (const e of day.exercises) {
+      const sv = store.get().exercises[e.id] && store.get().exercises[e.id].saved;
+      if (sv && sv.text) items.push({ e, day, sv });
+    }
+  }
+  const all = items.map(({ sv }) => `## ${sv.title}\n\n${sv.text}`).join('\n\n');
+  const list = items.map(({ e, day, sv }) => `<section class="lib-item" data-testid="lib-item">
+      <h2>${esc(sv.title)}</h2><p class="muted">${dayLabel(day)} · <a href="#/ex/${e.id}">до вправи</a></p>
+      <pre class="prm-ro">${esc(sv.text)}</pre>
+      <div class="actions">${copyBtn(sv.text)}<button class="btn link" data-act="lib-remove" data-id="${esc(e.id)}">Прибрати</button></div></section>`).join('');
+  $app.innerHTML = `
+    <header class="top ex-top"><a class="back" href="#/" aria-label="До плану">←</a><div class="ex-pos">Моя бібліотека промптів</div></header>
+    <main class="home library">
+      ${items.length ? `<p class="muted">Промпти з практик, які варто тримати під рукою: ${items.length}. Нові з'являються самі, щойно зараховуєш вправу з шаблоном (М3 день 5, М5, фінальний проєкт М6).</p>
+        <div class="actions">${copyBtn(all, 'Скопіювати всю бібліотеку')}</div>${list}`
+      : `<p class="muted" data-testid="lib-empty">Тут поки порожньо. Бібліотека збирається сама: щойно зарахуєш практику з шаблоном (М3 день 5, модуль М5, фінальний проєкт М6), твій промпт з'явиться тут.</p>`}
+    </main>`;
 }
 
 /** Локально знайдені заборонені дані: що прибрати перед перевіркою (спроба не рахується). */
@@ -475,6 +521,16 @@ async function onClick(e) {
   if (act === 'export') { exportProgress(); return; }
   if (act === 'import') { importProgress(); return; }
   if (act === 'track') { setTrack(b.dataset.track); rerender(); return; }
+  if (act === 'lib-remove' || act === 'lib-add') {
+    const id = b.dataset.id || (currentEx() || {}).id;
+    const ref = id && state.byId.get(id);
+    if (!ref) return;
+    const ex = ref.day.exercises[ref.idx];
+    if (act === 'lib-add') saveToLibrary(ex);
+    else store.updateExercise(id, { saved: null });
+    rerender();
+    return;
+  }
   if (act === 'copy') {
     const ok = await copyText(b.dataset.copy || '');
     const was = b.textContent;
@@ -569,6 +625,7 @@ function applyReview(ex, text, source, criteria, tip, forbidden = []) {
   const passed = promptPassed(criteria.map((c) => c.ok === true), ex.rubric.length, attempt, fOks);
   const review = { source, criteria, forbidden, tip: tip || '', passed, attempt };
   store.updateExercise(ex.id, { code: text, attempts: attempt, review, status: passed ? 'passed' : 'needs_retry', ...(passed ? { passedAt: new Date().toISOString(), solution: text } : {}) });
+  if (passed && ex.saveAs) saveToLibrary(ex); // «бібліотека збирається сама»
   return review;
 }
 
@@ -712,7 +769,9 @@ function route() {
   const ta = $app.querySelector('textarea.sql, textarea.prm');
   const sel = ta && document.activeElement === ta ? [ta.selectionStart, ta.selectionEnd] : null;
   if (m && state.byId.has(m[1]) && trackOf(m[1]) !== state.track) setTrack(trackOf(m[1]));
-  if (m) renderExercise(m[1]); else renderHome();
+  if (m) renderExercise(m[1]);
+  else if (h.startsWith('#/library')) renderLibrary();
+  else renderHome();
   if (sel) { const t2 = $app.querySelector('textarea.sql, textarea.prm'); if (t2) { t2.focus(); t2.setSelectionRange(sel[0], sel[1]); } }
 }
 

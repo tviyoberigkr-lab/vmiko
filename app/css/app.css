@@ -163,3 +163,11 @@ textarea.prm[readonly] { opacity: .75; }
 .ctx .prm-ro { margin-bottom: 0; border-left: 4px solid var(--accent); }
 .ticks label.must { border-color: #b3412e; }
 [data-testid=forbidden-warn] ul { margin: 6px 0; padding-left: 20px; }
+
+/* Бібліотека промптів */
+.lib-link { width: 100%; margin: 0 0 12px; }
+.lib-box { margin: 12px 0; padding: 10px 12px; border: 1px solid var(--line); border-radius: 12px; background: var(--card); }
+.lib-box p { margin: 0 0 6px; }
+.lib-item { margin: 14px 0; padding: 12px; border: 1px solid var(--line); border-radius: 12px; background: var(--card); }
+.lib-item h2 { font-size: 1.05rem; margin: 0 0 4px; }
+.lib-item .actions { gap: 8px; }
