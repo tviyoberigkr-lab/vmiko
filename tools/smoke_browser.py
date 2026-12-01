@@ -35,6 +35,13 @@ def main():
     try:
         with sync_playwright() as p:
             browser = p.chromium.launch(executable_path=CHROME, headless=True, args=["--no-sandbox"])
+            # Усі старі перевірки — для учня, що вже пройшов онбординг; сам онбординг перевіряє [21] через raw_context.
+            raw_context = browser.new_context
+            def onboarded_context(**kw):
+                c = raw_context(**kw)
+                c.add_init_script("try { localStorage.setItem('vmiko:onboarded', 'smoke') } catch (e) {}")
+                return c
+            browser.new_context = onboarded_context
             ctx = browser.new_context(viewport={"width": 390, "height": 844}, device_scale_factor=2, is_mobile=True, has_touch=True, locale="uk-UA")
             page = ctx.new_page()
             page.on("console", lambda m: errors.append(m.text) if m.type == "error" else None)
@@ -148,7 +155,7 @@ def main():
             page.locator(".opt[data-i='0']").click(); page.locator("[data-act=check-choice]").click()
             check("картка: 4 екрани + контрольне питання зараховано", page.locator("[data-testid=done]").count() == 1)
             page.goto(BASE)
-            prog = page.locator(".pmeta").first.inner_text()
+            prog = page.locator(".day .pmeta").first.inner_text()
             check("прогрес дня видно на головній", prog.startswith("3 з 10"), prog)
             page.screenshot(path=os.path.join(SHOTS, "06_home_progress.png"), full_page=True)
 
@@ -514,6 +521,68 @@ def main():
             pg.goto(BASE + "#/ex/ai-m4-d4-02"); pg.wait_for_selector("[data-testid=facts]")
             check("через 4 місяці — попередження, що функції могли змінитися", "stale" in (pg.locator("[data-testid=facts]").get_attribute("class") or "") and "могли змінитися" in pg.locator("[data-testid=facts]").inner_text())
             ctxB.close()
+
+            print("\n[21] Продуктовий шар: онбординг, порція на сьогодні, воронка")
+            ctxC = raw_context(viewport={"width": 390, "height": 844}, locale="uk-UA")
+            pg = ctxC.new_page(); pg.on("pageerror", lambda e: errors.append(str(e)))
+            pg.goto(BASE); pg.wait_for_selector("[data-testid=onboard]")
+            check("новий учень бачить онбординг, а не головну", pg.locator("[data-testid=continue]").count() == 0 and pg.locator("[data-testid=onboard]").get_attribute("data-step") == "0")
+            pg.screenshot(path=os.path.join(SHOTS, "11_onboarding_1.png"))
+            pg.click("[data-testid=ob-next]"); pg.click("[data-testid=ob-next]")
+            pg.wait_for_selector("[data-testid=ob-track-ai]")
+            check("третій екран — вибір треку, «Спілкування з ШІ» перший і позначений", pg.locator(".ob-track").first.get_attribute("data-track") == "ai" and "Почни з цього" in pg.locator("[data-testid=ob-track-ai]").inner_text())
+            pg.screenshot(path=os.path.join(SHOTS, "12_onboarding_tracks.png"))
+            pg.click("[data-testid=ob-track-ai]"); pg.wait_for_selector("[data-testid=today]")
+            check("після вибору — головна з треком ШІ", pg.locator("[data-testid=track-ai]").get_attribute("aria-selected") == "true")
+            meta = pg.locator("[data-testid=today-meta]").inner_text()
+            check("блок «Порція на сьогодні»: 0 з 30 хв і план вправ", "0 з 30 хв" in meta, meta)
+            check("кнопка для нового учня — «Почати»", pg.locator("[data-testid=continue]").inner_text().strip() == "Почати")
+            pg.screenshot(path=os.path.join(SHOTS, "13_today_portion.png"))
+            pg.reload(); pg.wait_for_selector("[data-testid=today]")
+            check("після перезавантаження онбординг не повторюється", pg.locator("[data-testid=onboard]").count() == 0)
+            first = pg.evaluate("window.__vmiko.state.tracks.ai.days[0].exercises[0]")
+            pg.evaluate("(id) => window.__vmiko.store.updateExercise(id, { status: 'passed', passedAt: new Date().toISOString() })", first["id"])
+            pg.goto(BASE + "#/ex/" + first["id"]); pg.goto(BASE + "#/"); pg.wait_for_selector("[data-testid=today]")
+            meta = pg.locator("[data-testid=today-meta]").inner_text()
+            check("зарахована сьогодні вправа додає свої хвилини в порцію", f"{first['minutes']} з 30 хв" in meta, meta)
+            check("кнопка далі — «Продовжити»", pg.locator("[data-testid=continue]").inner_text().strip() == "Продовжити")
+            ctxC.close()
+            ctxD = raw_context(viewport={"width": 390, "height": 844}, locale="uk-UA")
+            pg = ctxD.new_page(); pg.on("pageerror", lambda e: errors.append(str(e)))
+            pg.goto(BASE + "#/ex/ai-m1-d1-01"); pg.wait_for_selector("main.exercise")
+            check("пряме посилання на вправу відкривається без онбордингу", pg.locator("[data-testid=onboard]").count() == 0)
+            ctxD.close()
+            # Воронка: у config.js FUNNEL_ENABLED=false; тут підміняємо на true і ловимо запити до Supabase
+            ctxE = raw_context(viewport={"width": 390, "height": 844}, locale="uk-UA", service_workers="block")
+            pg = ctxE.new_page(); pg.on("pageerror", lambda e: errors.append(str(e)))
+            cfg = open(os.path.join(ROOT, "app", "js", "config.js"), encoding="utf-8").read().replace("FUNNEL_ENABLED = false", "FUNNEL_ENABLED = true")
+            pg.route("**/js/config.js", lambda r: r.fulfill(status=200, content_type="text/javascript", body=cfg))
+            sent = []
+            def funnel_route(r):
+                sent.append({"headers": r.request.headers, "rows": json.loads(r.request.post_data or "[]")})
+                r.fulfill(status=201, body="")
+            pg.route("**/rest/v1/funnel_events", funnel_route)
+            pg.goto(BASE); pg.wait_for_selector("[data-testid=onboard]")
+            pg.click("[data-testid=ob-skip]"); pg.click("[data-testid=ob-track-ai]"); pg.wait_for_selector("[data-testid=continue]")
+            pg.click("[data-testid=continue]"); pg.wait_for_selector("main.exercise")
+            pg.wait_for_timeout(2500)
+            rows = [row for b in sent for row in b["rows"]]
+            evs = sorted({(row["event"], row["track"]) for row in rows}, key=str)
+            check("воронка: надіслано app_open і day1_start (ai)", ("app_open", None) in evs and ("day1_start", "ai") in evs, str(evs))
+            check("воронка: у рядках лише анонімні поля", all(set(row) == {"device_id", "event", "track", "ref", "days_since", "client_at"} for row in rows))
+            check("воронка: запит із публічним ключем і return=minimal", bool(sent) and sent[0]["headers"].get("apikey", "").startswith("sb_publishable_") and sent[0]["headers"].get("prefer") == "return=minimal")
+            n = len(rows)
+            pg.goto(BASE + "#/"); pg.wait_for_selector("[data-testid=today]"); pg.wait_for_timeout(2500)
+            check("повторний рендер того ж дня події не дублює", len([row for b in sent for row in b["rows"]]) == n)
+            ctxE.close()
+            ctxF = raw_context(viewport={"width": 390, "height": 844}, locale="uk-UA", service_workers="block")
+            pg = ctxF.new_page(); pg.on("pageerror", lambda e: errors.append(str(e)))
+            hits = []
+            pg.route("**/rest/v1/**", lambda r: (hits.append(r.request.url), r.fulfill(status=201, body="")))
+            pg.goto(BASE); pg.wait_for_selector("[data-testid=onboard]"); pg.click("[data-testid=ob-skip]"); pg.click("[data-testid=ob-track-ai]")
+            pg.wait_for_selector("[data-testid=continue]"); pg.wait_for_timeout(2500)
+            check("з FUNNEL_ENABLED=false (як зараз у config.js) жодного запиту воронки", not hits, str(hits))
+            ctxF.close()
             browser.close()
     finally:
         srv.terminate()

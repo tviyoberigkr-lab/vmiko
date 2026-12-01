@@ -25,3 +25,10 @@ export const TURNSTILE_CLOSE = 'Закрити';
 
 /** Скільки чекаємо на завантаження скрипта Turnstile, перш ніж пропустити учня далі без перевірки. */
 export const TURNSTILE_LOAD_TIMEOUT_MS = 8000;
+
+/**
+ * Події воронки (app/js/product.js) у таблицю Supabase funnel_events.
+ * false = нічого не надсилаємо і не накопичуємо. Увімкнути (true) лише ПІСЛЯ того, як таблицю створено
+ * міграцією supabase/migrations/20261201_funnel_events.sql (рішення Романа).
+ */
+export const FUNNEL_ENABLED = false;

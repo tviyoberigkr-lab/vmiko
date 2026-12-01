@@ -173,3 +173,17 @@ textarea.prm[readonly] { opacity: .75; }
 .lib-item .actions { gap: 8px; }
 .facts { margin: 0 0 8px; font-size: .82rem; color: var(--muted); }
 .facts.stale { color: #8a5a00; background: #fff6df; border: 1px solid var(--accent); border-radius: 8px; padding: 6px 8px; }
+
+/* Онбординг і «порція на сьогодні» (продуктовий шар, 01.12.2026) */
+.onboard { max-width: 520px; margin: 0 auto; padding: 24px 16px 32px; display: flex; flex-direction: column; gap: 14px; }
+.onboard h1 { font-size: 1.5rem; line-height: 1.25; margin: 8px 0 0; letter-spacing: -.01em; }
+.onboard .ob-p { color: var(--muted); margin: 0 0 8px; font-size: 1.05rem; }
+.onboard .dots { justify-content: flex-start; }
+.ob-track { position: relative; display: flex; flex-direction: column; gap: 4px; text-align: left; font: inherit; color: var(--ink); background: var(--card); border: 2px solid var(--line); border-radius: var(--r); padding: 16px; cursor: pointer; min-height: 48px; }
+.ob-track strong { font-size: 1.1rem; }
+.ob-track span { color: var(--muted); font-size: .92rem; }
+.ob-track.rec { border-color: var(--brand); }
+.ob-track .ob-badge { align-self: flex-start; background: var(--brand); color: var(--brand-ink); font-size: .75rem; font-weight: 700; padding: 2px 8px; border-radius: 99px; }
+.today-h { font-size: 1.05rem; margin: 0 0 10px; }
+.today .pmeta { margin: 8px 0 4px; }
+.today.done .progress > div { background: var(--ok); }

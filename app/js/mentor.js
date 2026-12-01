@@ -19,9 +19,10 @@ export const AI_ENABLED = true;
 export const LEVEL3_MIN_ATTEMPTS = 2;
 export const AI_LEVEL = 4;
 
-const MENTOR_URL = 'https://jbanpxtrahhjcihpmzyt.supabase.co/functions/v1/mentor';
+export const SUPABASE_URL = 'https://jbanpxtrahhjcihpmzyt.supabase.co';
+const MENTOR_URL = `${SUPABASE_URL}/functions/v1/mentor`;
 // Публічний ключ Supabase (не секрет: призначений для браузера, дає доступ лише до того, що дозволено RLS/функціями).
-const SUPABASE_PUBLISHABLE_KEY = 'sb_publishable_jsG9DyW9_bpVY3nyJf7ymA_gYicnnJE';
+export const SUPABASE_PUBLISHABLE_KEY = 'sb_publishable_jsG9DyW9_bpVY3nyJf7ymA_gYicnnJE';
 const AI_TIMEOUT_MS = 25000;
 
 export function hintAvailability(exercise, exState) {

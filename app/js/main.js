@@ -6,7 +6,9 @@
 import { editorHtml, syncEditor, handleRunShortcut } from './editor.js';
 import { LocalStorageAdapter, MemoryAdapter, createProgressStore, describeSaveError } from './storage.js';
 import { createDb, ensureServiceWorker } from './db.js';
-import { hintAvailability, getHint, aiApplies, AI_LEVEL, reviewPrompt } from './mentor.js';
+import { hintAvailability, getHint, aiApplies, AI_LEVEL, reviewPrompt, deviceId, SUPABASE_URL, SUPABASE_PUBLISHABLE_KEY } from './mentor.js';
+import { FUNNEL_ENABLED } from './config.js';
+import { ONBOARD_KEY, needsOnboarding, todayPortion, funnelTick } from './product.js';
 import { explainPgError } from './checker.js';
 import { minCharsOf, promptLength, promptReady, promptPassed, LENIENT_FROM_ATTEMPT, forbiddenOf, forbiddenHits, factsInfo } from './prompt.js';
 
@@ -17,7 +19,7 @@ const TRACKS = [
   { key: 'ai', title: 'Спілкування з ШІ', index: 'content/ai/index.json', needsDb: false },
 ];
 const TRACK_KEY = 'vmiko:track'; // вибір треку — налаштування пристрою, не прогрес
-const state = { track: 'sql', tracks: {}, days: [], byId: new Map(), selfCheck: {}, forbiddenWarn: {}, dbStatus: 'idle', dbInfo: null, dbError: null, runResults: {}, checkResults: {}, hintTexts: {}, busy: false };
+const state = { onboardStep: 0, track: 'sql', tracks: {}, days: [], byId: new Map(), selfCheck: {}, forbiddenWarn: {}, dbStatus: 'idle', dbInfo: null, dbError: null, runResults: {}, checkResults: {}, hintTexts: {}, busy: false };
 let store;
 let db;
 
@@ -102,19 +104,41 @@ function continueTarget() {
 }
 
 // ------------------------------------------------------------------ рендер: головна
+/** Невиконані вправи треку по порядку, починаючи з тієї, на якій учень зупинився (далі — з початку). */
+function unpassedQueue(target) {
+  const all = state.days.flatMap((d) => d.exercises);
+  const from = target ? Math.max(0, all.indexOf(target.ex)) : 0;
+  return [...all.slice(from), ...all.slice(0, from)].filter((e) => store.exercise(e.id).status !== 'passed');
+}
+
+/** Блок «Порція на сьогодні»: скільки хвилин зроблено з 30, що далі, кнопка «Продовжити». */
+function todayHtml(target) {
+  if (!target) {
+    return `<section class="continue today" data-testid="today"><p class="ctx">Усі вправи виконано (${state.days.length} ${plural(state.days.length, 'день', 'дні', 'днів')}). Повтори будь-яку вправу зі списку нижче.</p></section>`;
+  }
+  const p = todayPortion(state.days, (id) => store.exercise(id), unpassedQueue(target));
+  const pct = Math.min(100, Math.round((p.doneMin / p.goal) * 100));
+  const st = store.exercise(target.ex.id);
+  const idx = target.day.exercises.indexOf(target.ex) + 1;
+  let ctx = st.status === 'not_started' ? `Наступна: «${esc(target.ex.title)}»` : `Ти зупинився на «${esc(target.ex.title)}»`;
+  ctx += ` · ${dayLabel(target.day).toLowerCase()}, вправа ${idx} з ${target.day.exercises.length}`;
+  if (st.code && st.code.trim() && st.status !== 'passed') ctx += ' · твій код збережено';
+  const fresh = !Object.keys(store.get().exercises).length;
+  const meta = p.complete
+    ? `Норму на сьогодні виконано ✓ (${p.doneMin} хв). Можна продовжити або повернутися завтра.`
+    : `${p.doneMin} з ${p.goal} хв · ще ${p.next.length} ${plural(p.next.length, 'вправа', 'вправи', 'вправ')}, ≈${p.nextMin} хв. Можна частинами — усе збережеться.`;
+  return `<section class="continue today${p.complete ? ' done' : ''}" data-testid="today">
+      <h2 class="today-h">Порція на сьогодні</h2>
+      <div class="progress" role="progressbar" aria-label="Порція на сьогодні" aria-valuenow="${p.doneMin}" aria-valuemax="${p.goal}"><div style="width:${pct}%"></div></div>
+      <p class="pmeta" data-testid="today-meta">${meta}</p>
+      <p class="ctx">${ctx}</p>
+      <a class="btn ${p.complete ? '' : 'primary '}big" href="#/ex/${target.ex.id}" data-testid="continue">${fresh ? 'Почати' : p.complete ? 'Ще одна вправа' : 'Продовжити'}</a>
+    </section>`;
+}
+
 function renderHome() {
   const target = continueTarget();
-  let cont = '';
-  if (target) {
-    const st = store.exercise(target.ex.id);
-    const idx = target.day.exercises.indexOf(target.ex) + 1;
-    let ctx = st.status === 'not_started' ? `Наступна: «${esc(target.ex.title)}»` : `Ти зупинився на «${esc(target.ex.title)}»`;
-    ctx += ` · ${dayLabel(target.day).toLowerCase()}, вправа ${idx} з ${target.day.exercises.length}`;
-    if (st.code && st.code.trim() && st.status !== 'passed') ctx += ' · твій код збережено';
-    cont = `<section class="continue"><p class="ctx">${ctx}</p><a class="btn primary big" href="#/ex/${target.ex.id}" data-testid="continue">Продовжити</a></section>`;
-  } else {
-    cont = `<section class="continue"><p class="ctx">Усі вправи виконано (${state.days.length} ${plural(state.days.length, 'день', 'дні', 'днів')}). Повтори будь-яку вправу зі списку нижче.</p></section>`;
-  }
+  const cont = todayHtml(target);
   const mods = state.tracks[state.track].modules;
   const days = state.days.map((day, di) => {
     const p = dayProgress(day);
@@ -529,6 +553,9 @@ async function onClick(e) {
   if (act === 'export') { exportProgress(); return; }
   if (act === 'import') { importProgress(); return; }
   if (act === 'track') { setTrack(b.dataset.track); rerender(); return; }
+  if (act === 'ob-next') { state.onboardStep++; renderOnboarding(); return; }
+  if (act === 'ob-skip') { state.onboardStep = 2; renderOnboarding(); return; }
+  if (act === 'ob-track') { finishOnboarding(b.dataset.track); return; }
   if (act === 'lib-remove' || act === 'lib-add') {
     const id = b.dataset.id || (currentEx() || {}).id;
     const ref = id && state.byId.get(id);
@@ -769,10 +796,55 @@ function onPromptInput(ta) {
   if (btn) btn.disabled = !promptReady(ex, ta.value) || state.busy;
 }
 
+// ------------------------------------------------------------------ онбординг (3 екрани, лише для нового учня)
+const ONBOARD = [
+  { h: 'Vmiko — вчишся, коли робиш', p: 'Короткі вправи по 2–7 хвилин. Не лекції, а дія: читаєш одну думку — і одразу пробуєш сам.' },
+  { h: '30 хвилин на день — і не обовʼязково за раз', p: 'Можна зробити 5 хвилин, піти й повернутися ввечері. Усе зберігається на цьому пристрої, а головна покаже, скільки лишилось на сьогодні.' },
+];
+function onboarded() { try { return !!localStorage.getItem(ONBOARD_KEY); } catch { return true; } }
+function renderOnboarding() {
+  const step = state.onboardStep;
+  const dots = `<div class="dots" aria-hidden="true">${[0, 1, 2].map((i) => `<span class="${i === step ? 'on' : ''}"></span>`).join('')}</div>`;
+  let body;
+  if (step < ONBOARD.length) {
+    const o = ONBOARD[step];
+    body = `<h1>${esc(o.h)}</h1><p class="ob-p">${esc(o.p)}</p>
+      <button class="btn primary big" data-act="ob-next" data-testid="ob-next">Далі</button>
+      <button class="btn link" data-act="ob-skip" data-testid="ob-skip">Пропустити</button>`;
+  } else {
+    body = `<h1>З чого почнеш?</h1><p class="ob-p">Трек можна змінити будь-коли вгорі на головній.</p>
+      <button class="ob-track rec" data-act="ob-track" data-track="ai" data-testid="ob-track-ai"><span class="ob-badge">Почни з цього</span><strong>Спілкування з ШІ</strong><span>30 днів. Як отримувати від ШІ-асистентів точні й корисні відповіді — для роботи, навчання і побуту.</span></button>
+      <button class="ob-track" data-act="ob-track" data-track="sql" data-testid="ob-track-sql"><strong>Дата-аналітик</strong><span>SQL просто в браузері, на справжній базі. Перший модуль — 12 днів.</span></button>`;
+  }
+  $app.innerHTML = `<header class="top"><div class="brand">Vmiko</div></header>
+    <main class="onboard" data-testid="onboard" data-step="${step}">${dots}${body}<p class="sig">CoLaba Production</p></main>`;
+}
+function finishOnboarding(trackKey) {
+  try { localStorage.setItem(ONBOARD_KEY, new Date().toISOString()); } catch { /* приватний режим — покажемо ще раз, не страшно */ }
+  setTrack(trackKey);
+  state.onboardStep = 0;
+  if (location.hash && location.hash !== '#/') location.hash = '#/'; else rerender();
+}
+
+// ------------------------------------------------------------------ воронка
+let funnelTimer = null;
+/** Події воронки після кожного рендеру — з затримкою, щоб не гальмувати інтерфейс і не слати пачкою на кожен клік. */
+function scheduleFunnel() {
+  if (!FUNNEL_ENABLED) return;
+  clearTimeout(funnelTimer);
+  funnelTimer = setTimeout(() => {
+    const tracks = {};
+    for (const [k, t] of Object.entries(state.tracks)) tracks[k] = { days: t.days };
+    funnelTick({ enabled: FUNNEL_ENABLED, tracks, statusOf: (id) => store.exercise(id), device: deviceId(), endpoint: `${SUPABASE_URL}/rest/v1/funnel_events`, apikey: SUPABASE_PUBLISHABLE_KEY });
+  }, 1500);
+}
+
 // ------------------------------------------------------------------ маршрутизація
 function route() {
   const h = location.hash || '#/';
   const m = /^#\/ex\/([\w-]+)/.exec(h);
+  // новий учень на головній — спершу онбординг (пряме посилання на вправу відкриваємо одразу)
+  if (!m && !h.startsWith('#/library') && needsOnboarding(onboarded(), store.get().exercises)) { renderOnboarding(); return; }
   // зберегти позицію курсора редактора при перерендері
   const ta = $app.querySelector('textarea.sql, textarea.prm');
   const sel = ta && document.activeElement === ta ? [ta.selectionStart, ta.selectionEnd] : null;
@@ -781,6 +853,7 @@ function route() {
   else if (h.startsWith('#/library')) renderLibrary();
   else renderHome();
   if (sel) { const t2 = $app.querySelector('textarea.sql, textarea.prm'); if (t2) { t2.focus(); t2.setSelectionRange(sel[0], sel[1]); } }
+  scheduleFunnel();
 }
 
 // ------------------------------------------------------------------ збереження: банер, експорт, імпорт (група А)
