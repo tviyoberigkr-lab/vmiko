@@ -10,7 +10,13 @@ import { hintAvailability, getHint, aiApplies, AI_LEVEL } from './mentor.js';
 import { explainPgError } from './checker.js';
 
 const $app = document.getElementById('app');
-const state = { days: [], byId: new Map(), dbStatus: 'idle', dbInfo: null, dbError: null, runResults: {}, checkResults: {}, hintTexts: {}, busy: false };
+// Треки: у кожного свої дні; прогрес спільний у сховищі, але id вправ різні (m1-…, ai-m1-…), тож не змішується.
+const TRACKS = [
+  { key: 'sql', title: 'Дата-аналітик', index: 'content/index.json', needsDb: true },
+  { key: 'ai', title: 'Спілкування з ШІ', index: 'content/ai/index.json', needsDb: false },
+];
+const TRACK_KEY = 'vmiko:track'; // вибір треку — налаштування пристрою, не прогрес
+const state = { track: 'sql', tracks: {}, days: [], byId: new Map(), dbStatus: 'idle', dbInfo: null, dbError: null, runResults: {}, checkResults: {}, hintTexts: {}, busy: false };
 let store;
 let db;
 
@@ -33,7 +39,7 @@ function shuffled(arr, seedStr) {
 }
 const STATUS_LABEL = { not_started: 'не почато', in_progress: 'в процесі', submitted: 'перевіряється', passed: 'зроблено', needs_retry: 'спробуй ще' };
 const STATUS_ICON = { not_started: '○', in_progress: '◐', submitted: '…', passed: '✓', needs_retry: '↻' };
-const TYPE_LABEL = { card: 'Картка', choice: 'Вибір', sql: 'SQL-задача', parsons: 'Збери з блоків', milestone: 'Підсумок' };
+const TYPE_LABEL = { card: 'Картка', choice: 'Вибір', sql: 'SQL-задача', parsons: 'Збери з блоків', milestone: 'Підсумок', prompt: 'Напиши промпт' };
 
 function dayProgress(day) {
   const done = day.exercises.filter((e) => store.exercise(e.id).status === 'passed').length;
@@ -44,8 +50,21 @@ function nextUnpassed(day, afterIdx = -1) {
   for (let i = 0; i <= afterIdx; i++) if (store.exercise(day.exercises[i].id).status !== 'passed') return day.exercises[i];
   return null;
 }
+const trackOf = (exId) => (state.byId.get(exId) || {}).track;
+/** Остання вправа треку, якої учень торкався (за updatedAt): «Продовжити» в кожного треку своє. */
+function lastTouched(trackKey) {
+  let best = null, bestAt = '';
+  for (const [id, ref] of state.byId) {
+    if (ref.track !== trackKey) continue;
+    const at = (store.get().exercises[id] || {}).updatedAt || '';
+    if (at > bestAt) { bestAt = at; best = id; }
+  }
+  return best;
+}
 function continueTarget() {
-  const cur = store.get().current;
+  const g = store.get().current;
+  const curId = g && trackOf(g.exerciseId) === state.track ? g.exerciseId : lastTouched(state.track);
+  const cur = curId ? { exerciseId: curId } : null;
   if (cur && state.byId.has(cur.exerciseId)) {
     const { day, idx } = state.byId.get(cur.exerciseId);
     if (store.exercise(cur.exerciseId).status !== 'passed') return { day, ex: day.exercises[idx] };
@@ -64,30 +83,37 @@ function renderHome() {
     const st = store.exercise(target.ex.id);
     const idx = target.day.exercises.indexOf(target.ex) + 1;
     let ctx = st.status === 'not_started' ? `Наступна: «${esc(target.ex.title)}»` : `Ти зупинився на «${esc(target.ex.title)}»`;
-    ctx += ` · день ${target.day.day}, вправа ${idx} з ${target.day.exercises.length}`;
+    ctx += ` · ${dayLabel(target.day).toLowerCase()}, вправа ${idx} з ${target.day.exercises.length}`;
     if (st.code && st.code.trim() && st.status !== 'passed') ctx += ' · твій код збережено';
     cont = `<section class="continue"><p class="ctx">${ctx}</p><a class="btn primary big" href="#/ex/${target.ex.id}" data-testid="continue">Продовжити</a></section>`;
   } else {
     cont = `<section class="continue"><p class="ctx">Усі вправи виконано (${state.days.length} ${plural(state.days.length, 'день', 'дні', 'днів')}). Повтори будь-яку вправу зі списку нижче.</p></section>`;
   }
-  const days = state.days.map((day) => {
+  const mods = state.tracks[state.track].modules;
+  const days = state.days.map((day, di) => {
     const p = dayProgress(day);
+    // Трек ШІ: назва модуля перед його першим днем (М1…М6 у index.json → modules)
+    const mn = mods ? Number(String(day.module).replace(/\D/g, '')) : 0;
+    const modHead = mods && (di === 0 || state.days[di - 1].module !== day.module) && mods[mn - 1] ? `<h2 class="mod-title">${esc(mods[mn - 1])}</h2>` : '';
     const items = day.exercises.map((e, i) => {
       const st = store.exercise(e.id).status;
       return `<li class="ex-item st-${st}"><a href="#/ex/${e.id}"><span class="ico" aria-hidden="true">${STATUS_ICON[st]}</span><span class="t">${i + 1}. ${esc(e.title)}</span><span class="meta">${TYPE_LABEL[e.type]} · ${e.minutes} хв</span></a></li>`;
     }).join('');
     const pct = Math.round((p.done / p.total) * 100);
-    return `<section class="day">
-      <h2>День ${day.day}. ${esc(day.title)}</h2>
+    return `${modHead}<section class="day">
+      <h2>${dayLabel(day)}. ${esc(day.title)}</h2>
       <div class="progress" role="progressbar" aria-valuenow="${p.done}" aria-valuemax="${p.total}"><div style="width:${pct}%"></div></div>
       <p class="pmeta">${p.done} з ${p.total} вправ · ${p.done >= 3 ? 'мінімум дня виконано ✓' : `до мінімуму дня: ${3 - p.done}`}</p>
       <ol class="ex-list">${items}</ol>
     </section>`;
   }).join('');
+  const tr = state.tracks[state.track];
+  const tabs = TRACKS.map((t) => `<button class="tab${t.key === state.track ? ' on' : ''}" role="tab" aria-selected="${t.key === state.track}" data-act="track" data-track="${t.key}" data-testid="track-${t.key}">${esc(t.title)}</button>`).join('');
   $app.innerHTML = `
-    <header class="top"><div class="brand">Vmiko</div><div class="db-status" data-testid="db-status">${dbStatusText()}</div></header>
-    <main class="home">
-      <p class="module">${esc(state.moduleTitle)}</p>
+    <header class="top"><div class="brand">Vmiko</div><div class="db-status" data-testid="db-status">${tr.needsDb ? dbStatusText() : ''}</div></header>
+    <nav class="tracks" role="tablist" aria-label="Трек">${tabs}</nav>
+    <main class="home" data-track="${state.track}">
+      <p class="module">${esc(tr.moduleTitle)}</p>
       ${cont}
       ${days}
       <footer class="foot">
@@ -150,14 +176,14 @@ function renderExercise(id) {
   const done = passed ? `<section class="done" data-testid="done">
       <p class="ok">✓ Вправу зараховано</p>
       ${ex.success ? `<p>${md(ex.success)}</p>` : ''}
-      ${next ? `<a class="btn primary big" href="#/ex/${next.id}" data-testid="next">Далі</a>` : `<p>День ${day.day} завершено! 🎉</p><a class="btn primary big" href="#/">До плану</a>`}
+      ${next ? `<a class="btn primary big" href="#/ex/${next.id}" data-testid="next">Далі</a>` : `<p>${dayLabel(day)} завершено! 🎉</p><a class="btn primary big" href="#/">До плану</a>`}
     </section>` : '';
 
   $app.innerHTML = `
     <header class="top ex-top">
       <a class="back" href="#/" aria-label="До плану">←</a>
-      <div class="ex-pos">День ${day.day} · ${idx + 1} / ${day.exercises.length}</div>
-      <div class="db-status small">${state.dbStatus === 'ready' ? '' : dbStatusText()}</div>
+      <div class="ex-pos">${dayLabel(day)} · ${idx + 1} / ${day.exercises.length}</div>
+      <div class="db-status small">${state.dbStatus === 'ready' || !state.tracks[ref.track].needsDb ? '' : dbStatusText()}</div>
     </header>
     <div class="progress thin"><div style="width:${Math.round((p.done / p.total) * 100)}%"></div></div>
     <main class="exercise type-${ex.type}" data-ex="${ex.id}">
@@ -361,6 +387,7 @@ async function onClick(e) {
   }
   if (act === 'export') { exportProgress(); return; }
   if (act === 'import') { importProgress(); return; }
+  if (act === 'track') { setTrack(b.dataset.track); rerender(); return; }
   const ex = currentEx();
   if (!ex) return;
   const st = store.exercise(ex.id);
@@ -493,6 +520,7 @@ function route() {
   // зберегти позицію курсора редактора при перерендері
   const ta = $app.querySelector('textarea.sql');
   const sel = ta && document.activeElement === ta ? [ta.selectionStart, ta.selectionEnd] : null;
+  if (m && state.byId.has(m[1]) && trackOf(m[1]) !== state.track) setTrack(trackOf(m[1]));
   if (m) renderExercise(m[1]); else renderHome();
   if (sel) { const t2 = $app.querySelector('textarea.sql'); if (t2) { t2.focus(); t2.setSelectionRange(sel[0], sel[1]); } }
 }
@@ -553,6 +581,26 @@ function importProgress() {
   inp.click();
 }
 
+// ------------------------------------------------------------------ треки
+let swReady = null, dbStarted = false;
+function startDb() {
+  if (dbStarted || !db || !swReady) return;
+  dbStarted = true;
+  state.dbStatus = 'loading';
+  swReady.then(() => db.init()).catch((e) => console.error('DB init failed', e));
+}
+function setTrack(key, { persist = true } = {}) {
+  if (!state.tracks[key]) return;
+  state.track = key;
+  state.days = state.tracks[key].days;
+  if (persist) { try { localStorage.setItem(TRACK_KEY, key); } catch { /* не критично */ } }
+  if (state.tracks[key].needsDb) startDb();
+}
+/** «День 3» у SQL-треку; «М2 · День 3» у треку ШІ (там модулі по 5 днів). */
+function dayLabel(day) {
+  return (String(day.id).startsWith('ai-') ? `${day.module} · ` : '') + `День ${day.day}`;
+}
+
 // ------------------------------------------------------------------ старт
 async function boot() {
   // Окремо перевіряємо читання і запис: якщо сховище лише переповнене, наявний прогрес усе одно завантажуємо.
@@ -580,13 +628,17 @@ async function boot() {
     });
   }
 
-  const index = await fetch('content/index.json').then((r) => r.json());
-  state.moduleTitle = index.module;
-  for (const d of index.days) {
-    const day = await fetch(d.file).then((r) => r.json());
-    state.days.push(day);
-    day.exercises.forEach((e, idx) => state.byId.set(e.id, { day, idx }));
-  }
+  // Обидва треки вантажимо одразу (усі дні паралельно): «Продовжити» і прогрес мають бути видні без перемикання.
+  const getJson = (f) => fetch(f).then((r) => { if (!r.ok) throw new Error(`${f}: HTTP ${r.status}`); return r.json(); });
+  await Promise.all(TRACKS.map(async (t) => {
+    const index = await getJson(t.index);
+    const days = await Promise.all(index.days.map((d) => getJson(d.file)));
+    state.tracks[t.key] = { ...t, moduleTitle: index.module || index.track, modules: index.modules || null, days };
+    days.forEach((day) => day.exercises.forEach((e, idx) => state.byId.set(e.id, { day, idx, track: t.key })));
+  }));
+  let saved = null;
+  try { saved = localStorage.getItem(TRACK_KEY); } catch { /* приватний режим — лишаємо sql */ }
+  setTrack(state.tracks[saved] ? saved : 'sql', { persist: false });
 
   // Service worker — ДО старту БД: тоді воркер БД теж під контролем SW і важкі файли кешуються з першого запиту
   // (без подвійного завантаження, див. docs/decisions.md Р9).
@@ -594,7 +646,7 @@ async function boot() {
   db = createDb({
     visibleUrl: new URL('data/koshyk_visible.json', location.href).href,
     hiddenUrl: new URL('data/koshyk_hidden.json', location.href).href,
-    datasetVersion: state.days[0].dataset_version, // однакова для всіх днів (перевіряє tools/test_content.js)
+    datasetVersion: state.tracks.sql.days[0].dataset_version, // однакова для всіх днів (перевіряє tools/test_content.js)
     onStatus: (s, info) => {
       if (perf) perf.onStatus(s, info);
       const progressOnly = s === 'loading' && state.dbStatus === 'loading';
@@ -605,16 +657,17 @@ async function boot() {
       if (!progressOnly && !$app.querySelector('textarea.sql:focus')) rerender();
       else {
         // прогрес або курсор у редакторі — не перемальовуємо, лише оновлюємо статус і кнопки
-        $app.querySelectorAll('.db-status').forEach((el) => { el.innerHTML = dbStatusText(); });
+        if (state.tracks[state.track].needsDb) $app.querySelectorAll('.db-status').forEach((el) => { el.innerHTML = dbStatusText(); });
         const ready = s === 'ready' && !state.busy;
         $app.querySelectorAll('button[data-act="run"], button[data-act="check-sql"]').forEach((b) => { b.disabled = !ready; });
       }
     },
   });
-  state.dbStatus = 'loading'; // поки чекаємо SW — інтерфейс уже працює, кнопки SQL неактивні
-  ensureServiceWorker('sw.js')
-    .then((sw) => { window.__vmikoSw = sw; return db.init(); })
-    .catch((e) => console.error('DB init failed', e));
+  // База (≈8 МБ першого разу) потрібна лише треку «Дата-аналітик»: у треку ШІ стартуємо її,
+  // тільки коли учень перейде в SQL (setTrack → startDb).
+  swReady = ensureServiceWorker('sw.js').then((sw) => { window.__vmikoSw = sw; return sw; });
+  swReady.catch((e) => console.error('SW failed', e));
+  if (state.tracks[state.track].needsDb) startDb(); else state.dbStatus = 'idle';
   $app.addEventListener('click', (e) => { if (e.target.closest('[data-act="db-retry"]')) db.retry().catch(() => {}); });
 
   $app.addEventListener('click', onClick);

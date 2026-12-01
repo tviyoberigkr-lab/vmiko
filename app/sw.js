@@ -16,13 +16,21 @@
 const PGLITE_VERSION = '0.5.17';
 const DATASET_VERSION = 'koshyk-1.0.0';
 const HEAVY_VERSION = `heavy-pglite-${PGLITE_VERSION}-${DATASET_VERSION}`;
-const SHELL_VERSION = 'shell-v6';
+const SHELL_VERSION = 'shell-v7';
 const SHELL = [
   './', 'index.html', 'manifest.webmanifest', 'css/app.css',
   'js/main.js', 'js/editor.js', 'js/storage.js', 'js/db.js', 'js/db-worker.js', 'js/sqlrunner.js', 'js/checker.js', 'js/mentor.js', 'js/config.js', 'js/perf.js',
   'content/index.json', 'content/m1/day1.json', 'content/m1/day2.json', 'content/m1/day3.json', 'content/m1/day4.json',
   'content/m1/day5.json', 'content/m1/day6.json', 'content/m1/day7.json', 'content/m1/day8.json', 'content/m1/day9.json',
   'content/m1/day10.json', 'content/m1/day11.json', 'content/m1/day12.json',
+  // трек «Спілкування з ШІ» — увесь у кеші, бо базі він не потрібен і працює офлайн
+  'content/ai/index.json', 'content/ai/m1/day1.json', 'content/ai/m1/day2.json', 'content/ai/m1/day3.json', 'content/ai/m1/day4.json',
+  'content/ai/m1/day5.json', 'content/ai/m2/day1.json', 'content/ai/m2/day2.json', 'content/ai/m2/day3.json', 'content/ai/m2/day4.json',
+  'content/ai/m2/day5.json', 'content/ai/m3/day1.json', 'content/ai/m3/day2.json', 'content/ai/m3/day3.json', 'content/ai/m3/day4.json',
+  'content/ai/m3/day5.json', 'content/ai/m4/day1.json', 'content/ai/m4/day2.json', 'content/ai/m4/day3.json', 'content/ai/m4/day4.json',
+  'content/ai/m4/day5.json', 'content/ai/m5/day1.json', 'content/ai/m5/day2.json', 'content/ai/m5/day3.json', 'content/ai/m5/day4.json',
+  'content/ai/m5/day5.json', 'content/ai/m6/day1.json', 'content/ai/m6/day2.json', 'content/ai/m6/day3.json', 'content/ai/m6/day4.json',
+  'content/ai/m6/day5.json',
   'icons/icon.svg', 'icons/icon-192.png', 'icons/icon-512.png', 'icons/icon-512-maskable.png',
 ];
 
