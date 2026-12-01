@@ -238,7 +238,7 @@ export function buildReviewBody(exercise, text, attempt, device, pass) {
     device_id: device,
     kind: 'prompt_review',
     attempt,
-    exercise: { id: exercise.id || '', title: exercise.title || '', task: exercise.task || '', rubric: exercise.rubric || [], ...(exercise.context ? { context: exercise.context } : {}) },
+    exercise: { id: exercise.id || '', title: exercise.title || '', task: exercise.task || '', rubric: exercise.rubric || [], ...(exercise.context ? { context: exercise.context } : {}), ...(Array.isArray(exercise.forbidden) && exercise.forbidden.length ? { forbidden: exercise.forbidden.map((f) => f.label) } : {}) },
     text: String(text || ''),
     ...(pass ? { mentor_pass: pass } : {}),
   };
@@ -248,14 +248,18 @@ export function buildReviewBody(exercise, text, attempt, device, pass) {
  * Відповідь сервера → { criteria, tip } або { error, text }. Помилка означає «наставника немає»:
  * main.js тоді відкриває самоперевірку, а спробу не рахує.
  */
-export function interpretReviewResponse(ok, status, data, rubricLen) {
+export function interpretReviewResponse(ok, status, data, rubricLen, forbiddenLen = 0) {
   const d = data || {};
   if (!ok) return { error: d.error || status, reason: d.reason || '', text: d.text || 'Наставник зараз недоступний.' };
   const crit = Array.isArray(d.criteria) ? d.criteria : null;
   if (!crit || crit.length !== rubricLen || !crit.every((c) => c && typeof c.ok === 'boolean')) {
     return { error: 'bad_review', text: 'Наставник відповів не за формою.' };
   }
-  return { criteria: crit.map((c) => ({ ok: c.ok, note: String(c.note || '') })), tip: String(d.tip || ''), verdict: d.verdict };
+  const fb = forbiddenLen ? d.forbidden : [];
+  if (forbiddenLen && !(Array.isArray(fb) && fb.length === forbiddenLen && fb.every((c) => c && typeof c.ok === 'boolean'))) {
+    return { error: 'bad_review', text: 'Наставник відповів не за формою.' };
+  }
+  return { criteria: crit.map((c) => ({ ok: c.ok, note: String(c.note || '') })), forbidden: fb.map((c) => ({ ok: c.ok, note: String(c.note || '') })), tip: String(d.tip || ''), verdict: d.verdict };
 }
 
 export async function reviewPrompt(exercise, text, attempt) {
@@ -264,7 +268,7 @@ export async function reviewPrompt(exercise, text, attempt) {
   try {
     const res = await postWithCaptcha(buildReviewBody(exercise, text, attempt, deviceId(), savedPass()));
     if (res.cancelled) return { error: 'captcha_cancelled', text: 'Без короткої перевірки наставник не вмикається.' };
-    return interpretReviewResponse(res.ok, res.status, res.data, (exercise.rubric || []).length);
+    return interpretReviewResponse(res.ok, res.status, res.data, (exercise.rubric || []).length, Array.isArray(exercise.forbidden) ? exercise.forbidden.length : 0);
   } catch (e) {
     return { error: e.name === 'AbortError' ? 'timeout' : 'network', text: e.name === 'AbortError' ? 'Наставник думає надто довго.' : 'Не вдалося зв\'язатися з наставником.' };
   }

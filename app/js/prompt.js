@@ -26,10 +26,34 @@ export const LENIENT_FROM_ATTEMPT = 3;
  * @param {boolean[]} oks — по одному на кожен критерій рубрики (у тому ж порядку)
  * @param {number} rubricLen — скільки критеріїв у рубриці (захист від неповної відповіді)
  * @param {number} attempt — номер цієї спроби, з 1
+ * @param {boolean[]} forbiddenOks — по одному на пункт forbidden: true = цього в промпті немає
  */
-export function promptPassed(oks, rubricLen, attempt) {
+export function promptPassed(oks, rubricLen, attempt, forbiddenOks = []) {
   if (!Array.isArray(oks) || oks.length !== rubricLen || rubricLen < 1) return false;
+  // Заборонене (forbidden) має бути відсутнім ЗАВЖДИ — поблажка «всі, крім одного» на нього не діє.
+  if (!Array.isArray(forbiddenOks) || forbiddenOks.some((x) => x !== true)) return false;
   const ok = oks.filter((x) => x === true).length;
   if (ok === rubricLen) return true;
   return attempt >= LENIENT_FROM_ATTEMPT && ok >= rubricLen - 1;
+}
+
+/** Пункти forbidden (чого НЕ має бути в промпті): [{ label, patterns? }]. */
+export function forbiddenOf(ex) {
+  return Array.isArray(ex.forbidden) ? ex.forbidden.filter((f) => f && typeof f.label === 'string' && f.label.trim()) : [];
+}
+
+/**
+ * Локальна перевірка заборонених даних за шаблонами з вправи (без мережі й без ШІ).
+ * Повертає [{ label, found }] — що саме знайдено. Поганий шаблон тихо пропускаємо (його ловить validate.py).
+ */
+export function forbiddenHits(ex, text) {
+  const out = [];
+  for (const f of forbiddenOf(ex)) {
+    for (const pt of f.patterns || []) {
+      let m = null;
+      try { m = new RegExp(pt, 'iu').exec(String(text ?? '')); } catch { /* поганий шаблон */ }
+      if (m) { out.push({ label: f.label, found: m[0] }); break; }
+    }
+  }
+  return out;
 }

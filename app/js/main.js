@@ -8,7 +8,7 @@ import { LocalStorageAdapter, MemoryAdapter, createProgressStore, describeSaveEr
 import { createDb, ensureServiceWorker } from './db.js';
 import { hintAvailability, getHint, aiApplies, AI_LEVEL, reviewPrompt } from './mentor.js';
 import { explainPgError } from './checker.js';
-import { minCharsOf, promptLength, promptReady, promptPassed, LENIENT_FROM_ATTEMPT } from './prompt.js';
+import { minCharsOf, promptLength, promptReady, promptPassed, LENIENT_FROM_ATTEMPT, forbiddenOf, forbiddenHits } from './prompt.js';
 
 const $app = document.getElementById('app');
 // Треки: у кожного свої дні; прогрес спільний у сховищі, але id вправ різні (m1-…, ai-m1-…), тож не змішується.
@@ -17,7 +17,7 @@ const TRACKS = [
   { key: 'ai', title: 'Спілкування з ШІ', index: 'content/ai/index.json', needsDb: false },
 ];
 const TRACK_KEY = 'vmiko:track'; // вибір треку — налаштування пристрою, не прогрес
-const state = { track: 'sql', tracks: {}, days: [], byId: new Map(), selfCheck: {}, dbStatus: 'idle', dbInfo: null, dbError: null, runResults: {}, checkResults: {}, hintTexts: {}, busy: false };
+const state = { track: 'sql', tracks: {}, days: [], byId: new Map(), selfCheck: {}, forbiddenWarn: {}, dbStatus: 'idle', dbInfo: null, dbError: null, runResults: {}, checkResults: {}, hintTexts: {}, busy: false };
 let store;
 let db;
 
@@ -290,17 +290,23 @@ function promptBody(ex) {
   return `${task}
     <textarea class="prm" rows="7" data-testid="prm-input" aria-label="Твій промпт" placeholder="Напиши тут повідомлення для чат-асистента…" ${self ? 'readonly' : ''}>${esc(text)}</textarea>
     <p class="prm-count muted" data-testid="prm-count">${len} ${plural(len, 'знак', 'знаки', 'знаків')}${len < min ? ` · треба щонайменше ${min}` : ''}</p>
+    ${forbiddenWarnHtml(state.forbiddenWarn[ex.id])}
     ${self ? selfCheckHtml(ex, self) : `<div class="actions"><button class="btn primary" data-act="check-prompt" data-testid="check" ${promptReady(ex, text) && !state.busy ? '' : 'disabled'}>Перевірити</button></div>`}
     ${self ? '' : reviewHtml(ex, st.review)}
     ${hintsHtml(ex)}`;
 }
 
+/** Локально знайдені заборонені дані: що прибрати перед перевіркою (спроба не рахується). */
+function forbiddenWarnHtml(hits) {
+  if (!hits || !hits.length) return '';
+  return `<div class="verdict bad" data-testid="forbidden-warn">Перш ніж перевіряти, прибери з промпту:<ul>${hits.map((h) => `<li><b>${esc(h.label)}</b> — знайдено «${esc(h.found)}»</li>`).join('')}</ul>Заміни їх позначками на кшталт [ім'я], [номер].</div>`;
+}
+
 function reviewHtml(ex, r) {
   if (!r || !Array.isArray(r.criteria)) return '';
-  const items = ex.rubric.map((c, i) => {
-    const it = r.criteria[i] || {};
-    return `<li class="crit ${it.ok ? 'ok' : 'no'}"><span class="ico" aria-hidden="true">${it.ok ? '✓' : '✗'}</span><span><b>${esc(c)}</b>${it.note ? `<br><span class="note">${esc(it.note)}</span>` : ''}</span></li>`;
-  }).join('');
+  const li = (label, it) => `<li class="crit ${it.ok ? 'ok' : 'no'}"><span class="ico" aria-hidden="true">${it.ok ? '✓' : '✗'}</span><span><b>${label}</b>${it.note ? `<br><span class="note">${esc(it.note)}</span>` : ''}</span></li>`;
+  const items = ex.rubric.map((c, i) => li(esc(c), r.criteria[i] || {})).join('')
+    + forbiddenOf(ex).map((f, i) => li(`Немає: ${esc(f.label)}`, (r.forbidden || [])[i] || {})).join('');
   const who = r.source === 'self' ? 'Твоя самоперевірка' : 'Оцінка наставника (ШІ)';
   const head = r.passed ? '✓ Зараховано' : (r.attempt >= LENIENT_FROM_ATTEMPT - 1 ? '✗ Ще не все — з третьої спроби вистачить усіх критеріїв, крім одного' : '✗ Ще не все — доповни промпт і перевір знову');
   return `<section class="review ${r.passed ? 'ok' : 'bad'}" data-testid="review">
@@ -311,7 +317,8 @@ function reviewHtml(ex, r) {
 
 /** Самоперевірка: зразок + чекбокси критеріїв. Стан відміток — лише в пам'яті сторінки, доки учень не підтвердить. */
 function selfCheckHtml(ex, self) {
-  const boxes = ex.rubric.map((c, i) => `<li><label><input type="checkbox" data-act="self-tick" data-i="${i}" ${self.ticks[i] ? 'checked' : ''}> ${esc(c)}</label></li>`).join('');
+  const boxes = ex.rubric.map((c, i) => `<li><label><input type="checkbox" data-act="self-tick" data-i="${i}" ${self.ticks[i] ? 'checked' : ''}> ${esc(c)}</label></li>`).join('')
+    + forbiddenOf(ex).map((f, i) => `<li><label class="must"><input type="checkbox" data-act="self-tick-f" data-i="${i}" ${self.ticksF[i] ? 'checked' : ''}> У моєму промпті <b>немає</b>: ${esc(f.label)}</label></li>`).join('');
   return `<section class="selfcheck" data-testid="selfcheck">
     ${self.reason ? `<p class="muted">${esc(self.reason)}</p>` : ''}
     <p class="lbl">Порівняй свій промпт зі зразком:</p><pre class="prm-ro" data-testid="sample">${esc(ex.sample)}</pre>
@@ -501,6 +508,11 @@ async function onClick(e) {
       if (sc) sc.ticks[Number(b.dataset.i)] = b.checked;
       return; // чекбокс сам показує стан — без перемальовування
     }
+    case 'self-tick-f': {
+      const sc = state.selfCheck[ex.id];
+      if (sc) sc.ticksF[Number(b.dataset.i)] = b.checked;
+      return;
+    }
     case 'self-cancel': delete state.selfCheck[ex.id]; rerender(); break;
     case 'self-submit': submitSelfCheck(ex); break;
     case 'kw': insertKeyword(b.dataset.k); break;
@@ -549,11 +561,13 @@ function promptText(ex) {
 }
 
 /** Записати результат спроби (наставника чи самоперевірки) і статус вправи. */
-function applyReview(ex, text, source, criteria, tip) {
+function applyReview(ex, text, source, criteria, tip, forbidden = []) {
   const st = store.exercise(ex.id);
   const attempt = (st.attempts || 0) + 1;
-  const passed = promptPassed(criteria.map((c) => c.ok === true), ex.rubric.length, attempt);
-  const review = { source, criteria, tip: tip || '', passed, attempt };
+  const nF = forbiddenOf(ex).length;
+  const fOks = forbidden.length === nF ? forbidden.map((c) => c.ok === true) : new Array(nF).fill(false);
+  const passed = promptPassed(criteria.map((c) => c.ok === true), ex.rubric.length, attempt, fOks);
+  const review = { source, criteria, forbidden, tip: tip || '', passed, attempt };
   store.updateExercise(ex.id, { code: text, attempts: attempt, review, status: passed ? 'passed' : 'needs_retry', ...(passed ? { passedAt: new Date().toISOString(), solution: text } : {}) });
   return review;
 }
@@ -569,6 +583,10 @@ const REVIEW_FALLBACK_OTHER = 'Наставник зараз недоступн�
 async function checkPrompt(ex, text) {
   if (store.exercise(ex.id).status === 'passed' || !promptReady(ex, text) || state.busy) return;
   store.updateExercise(ex.id, { code: text });
+  // Заборонені дані за шаблонами вправи ловимо на пристрої: без звернення до ШІ і без спроби.
+  const hits = forbiddenHits(ex, text);
+  if (hits.length) { state.forbiddenWarn[ex.id] = hits; rerender(); return; }
+  delete state.forbiddenWarn[ex.id];
   const attempt = (store.exercise(ex.id).attempts || 0) + 1;
   state.busy = true;
   const btn = $app.querySelector('button[data-act="check-prompt"]');
@@ -580,12 +598,12 @@ async function checkPrompt(ex, text) {
     openSelfCheck(ex, REVIEW_FALLBACK[r.error] || (r.error === 'captcha_cancelled' ? r.text + ' Можна перевірити себе за зразком.' : REVIEW_FALLBACK_OTHER));
     return;
   }
-  applyReview(ex, text, 'mentor', r.criteria, r.tip);
+  applyReview(ex, text, 'mentor', r.criteria, r.tip, r.forbidden || []);
   rerender();
 }
 
 function openSelfCheck(ex, reason) {
-  state.selfCheck[ex.id] = { ticks: ex.rubric.map(() => false), reason };
+  state.selfCheck[ex.id] = { ticks: ex.rubric.map(() => false), ticksF: forbiddenOf(ex).map(() => false), reason };
   rerender();
 }
 
@@ -593,8 +611,9 @@ function submitSelfCheck(ex) {
   const sc = state.selfCheck[ex.id];
   if (!sc) return;
   const criteria = ex.rubric.map((_, i) => ({ ok: !!sc.ticks[i], note: '' }));
+  const forbidden = forbiddenOf(ex).map((_, i) => ({ ok: !!sc.ticksF[i], note: '' }));
   delete state.selfCheck[ex.id];
-  applyReview(ex, promptText(ex), 'self', criteria, '');
+  applyReview(ex, promptText(ex), 'self', criteria, '', forbidden);
   rerender();
 }
 
@@ -674,6 +693,10 @@ function onPromptInput(ta) {
   if (!ex) return;
   const st = store.exercise(ex.id);
   store.updateExercise(ex.id, { code: ta.value, status: st.status === 'passed' ? 'passed' : (st.status === 'needs_retry' ? 'needs_retry' : 'in_progress') });
+  if (state.forbiddenWarn[ex.id] && !forbiddenHits(ex, ta.value).length) {
+    delete state.forbiddenWarn[ex.id];
+    const w = $app.querySelector('[data-testid=forbidden-warn]'); if (w) w.remove();
+  }
   const len = promptLength(ta.value), min = minCharsOf(ex);
   const cnt = $app.querySelector('[data-testid=prm-count]');
   if (cnt) cnt.textContent = `${len} ${plural(len, 'знак', 'знаки', 'знаків')}${len < min ? ` · треба щонайменше ${min}` : ''}`;

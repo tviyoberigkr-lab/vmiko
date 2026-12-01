@@ -30,10 +30,18 @@ function check(name, cond, detail = '') {
   check('неповна відповідь (3 з 4 оцінок) — не зараховано', !P.promptPassed([T, T, T], 4, 1));
   check('ok лише true, а не "так"', !P.promptPassed([T, T, 'так', T], 4, 1));
   check('порожня рубрика — не зараховано', !P.promptPassed([], 0, 1));
+  check('усі критерії, але заборонене є — не зараховано', !P.promptPassed([T, T, T, T], 4, 1, [T, F]));
+  check('з 3-ї спроби поблажка не рятує від забороненого', !P.promptPassed([T, T, T, F], 4, 5, [F]));
+  check('усі критерії і забороненого немає — зараховано', P.promptPassed([T, T, T, T], 4, 1, [T, T]));
+  const exF = { forbidden: [{ label: 'ім\'я', patterns: ['Ігор', 'Петренк'] }, { label: 'телефон', patterns: ['(?:\\+?38)?0\\d{2}[\\s()-]*\\d{3}[\\s-]*\\d{2}[\\s-]*\\d{2}'] }, { label: 'без шаблону' }] };
+  const hits = P.forbiddenHits(exF, 'Сусід Петренко, тел. +38 (067) 123-45-67');
+  check('forbiddenHits: знайдено ім\'я і телефон, пункт без шаблону не перевіряється локально', hits.length === 2 && hits[0].found === 'Петренк' && /067/.test(hits[1].found), JSON.stringify(hits));
+  check('forbiddenHits: позначки [ім\'я], [телефон] — не порушення', P.forbiddenHits(exF, 'Сусід [ім\'я], телефон [телефон]').length === 0);
+  check('forbiddenHits: поганий шаблон не валить перевірку', P.forbiddenHits({ forbidden: [{ label: 'x', patterns: ['('] }] }, 'текст').length === 0);
 
   console.log('[контент треку ШІ]');
   const idx = JSON.parse(fs.readFileSync(path.join(ROOT, 'app/content/ai/index.json'), 'utf8'));
-  let n = 0, nCtx = 0;
+  let n = 0, nCtx = 0, nFb = 0;
   const ids = new Set();
   for (const d of idx.days) {
     const day = JSON.parse(fs.readFileSync(path.join(ROOT, 'app', d.file), 'utf8'));
@@ -49,12 +57,20 @@ function check(name, cond, detail = '') {
       check(`${e.id}: 3 підказки`, Array.isArray(e.hints) && e.hints.length === 3);
       check(`${e.id}: success`, typeof e.success === 'string' && e.success.length > 0);
       check(`${e.id}: minChars`, Number.isInteger(e.minChars) && e.minChars > 0);
+      if ('forbidden' in e) {
+        nFb++;
+        check(`${e.id}: зразок не порушує forbidden`, P.forbiddenHits(e, e.sample).length === 0, JSON.stringify(P.forbiddenHits(e, e.sample)));
+        const withPatterns = e.forbidden.filter((f) => (f.patterns || []).length).length;
+        const inTask = P.forbiddenHits(e, e.task + ' ' + (e.context || '')).length;
+        if (e.id === 'ai-m1-d4-05') check('ai-m1-d4-05: шаблони ловлять усі дані з умови (ім\'я, телефон, квартири)', inTask === withPatterns && withPatterns === 3, `${inTask}/${withPatterns}`);
+      }
       if ('context' in e) { nCtx++; check(`${e.id}: context — непорожній текст`, typeof e.context === 'string' && e.context.length >= 20); check(`${e.id}: умова посилається на текст нижче`, /нижче/.test(e.task)); }
       check(`${e.id}: зразок сам проходить minChars`, P.promptReady(e, e.sample), `${P.promptLength(e.sample)} < ${e.minChars}`);
     }
   }
   check('у треку 82 практики «напиши промпт»', n === 82, String(n));
   check('6 практик із готовим текстом (context)', nCtx === 6, String(nCtx));
+  check('4 практики з забороненим (forbidden)', nFb === 4, String(nFb));
   console.log(`Результат: ${passed} пройдено, ${failed} провалено`);
   process.exit(failed ? 1 : 0);
 })();

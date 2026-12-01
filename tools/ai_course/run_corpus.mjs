@@ -29,6 +29,8 @@ for (const c of corpus.cases) {
   const ex = exById.get(c.exercise);
   if (!ex || ex.type !== 'prompt') { console.log('немає практики', c.exercise); bad++; continue; }
   if (c.expected.length !== ex.rubric.length) { console.log(`${c.exercise}/${c.level}: очікувань ${c.expected.length}, критеріїв ${ex.rubric.length}`); bad++; }
+  const nf = (ex.forbidden || []).length;
+  if (nf && (c.expected_forbidden || []).length !== nf) { console.log(`${c.exercise}/${c.level}: очікувань forbidden ${(c.expected_forbidden || []).length}, пунктів ${nf}`); bad++; }
   if (c.text.trim().length < ex.minChars) { console.log(`${c.exercise}/${c.level}: ${c.text.trim().length} < minChars ${ex.minChars} (учень не зміг би надіслати)`); bad++; }
 }
 console.log(`корпус: ${corpus.cases.length} промптів, ${new Set(corpus.cases.map((c) => c.exercise)).size} практик, помилок ${bad}`);
@@ -42,7 +44,7 @@ const device = 'qacorpusai' + Date.now().toString(36);
 const rows = [];
 for (const [i, c] of corpus.cases.entries()) {
   const ex = exById.get(c.exercise);
-  const body = { device_id: device, kind: 'prompt_review', attempt: 1, exercise: { id: ex.id, title: ex.title, task: ex.task, rubric: ex.rubric }, text: c.text };
+  const body = { device_id: device, kind: 'prompt_review', attempt: 1, exercise: { id: ex.id, title: ex.title, task: ex.task, rubric: ex.rubric, ...(ex.context ? { context: ex.context } : {}), ...(ex.forbidden ? { forbidden: ex.forbidden.map((f) => f.label) } : {}) }, text: c.text };
   const t0 = Date.now();
   let status = 0, data = {};
   for (let tryNo = 1; tryNo <= 2; tryNo++) {  // мережевий збій — ще одна спроба (не помилка наставника)
@@ -53,14 +55,18 @@ for (const [i, c] of corpus.cases.entries()) {
       break;
     } catch (e) { data = { error: String(e) }; await new Promise((r) => setTimeout(r, 3000)); }
   }
-  const got = Array.isArray(data.criteria) ? data.criteria.map((x) => x.ok) : null;
-  const agree = got ? got.filter((g, k) => g === c.expected[k]).length : 0;
-  rows.push({ ...c, status, regendered: data.regendered, got, notes: got ? data.criteria.map((x) => x.note) : [], tip: data.tip || '', verdict: data.verdict || data.error || '', agree, n: c.expected.length, ms: Date.now() - t0, usage: data.usage });
-  console.log(`${String(i + 1).padStart(2)} ${c.exercise} ${c.level.padEnd(6)} ${status} верд. ${String(data.verdict || data.error).padEnd(6)} (очік. ${c.expected_verdict}) критерії ${agree}/${c.expected.length}`);
+  const gotC = Array.isArray(data.criteria) ? data.criteria.map((x) => x.ok) : null;
+  const gotF = Array.isArray(data.forbidden) ? data.forbidden.map((x) => x.ok) : [];
+  // Заборонені пункти рахуємо в загальний збіг поруч із критеріями (у таблиці вони йдуть після « | »).
+  const exp = [...c.expected, ...(c.expected_forbidden || [])];
+  const got = gotC ? [...gotC, ...gotF] : null;
+  const agree = got ? got.filter((g, k) => g === exp[k]).length : 0;
+  rows.push({ ...c, status, regendered: data.regendered, exp, nC: c.expected.length, got, notes: gotC ? [...data.criteria, ...(data.forbidden || [])].map((x) => x.note) : [], tip: data.tip || '', verdict: data.verdict || data.error || '', agree, n: exp.length, ms: Date.now() - t0, usage: data.usage });
+  console.log(`${String(i + 1).padStart(2)} ${c.exercise} ${c.level.padEnd(6)} ${status} верд. ${String(data.verdict || data.error).padEnd(6)} (очік. ${c.expected_verdict}) збіг ${agree}/${exp.length}`);
   if (i < corpus.cases.length - 1) await new Promise((r) => setTimeout(r, PAUSE_MS));
 }
 
-const mark = (a) => (a ? a.map((x) => (x ? '✓' : '✗')).join('') : '—');
+const markRow = (a, nC) => (a ? a.slice(0, nC).map((x) => (x ? '✓' : '✗')).join('') + (a.length > nC ? ' | ' + a.slice(nC).map((x) => (x ? '✓' : '✗')).join('') : '') : '—');
 const ok = rows.filter((r) => r.got);
 const vAgree = ok.filter((r) => r.verdict === r.expected_verdict).length;
 const cAgree = ok.reduce((s, r) => s + r.agree, 0);
@@ -70,15 +76,17 @@ const tokOut = rows.reduce((s, r) => s + (r.usage?.output_tokens || 0), 0);
 const L = [];
 L.push(`# Корпус оцінки промптів (kind: prompt_review) — ${new Date().toISOString().slice(0, 16).replace('T', ' ')} UTC`, '');
 L.push(`Функція: system_sha=${ver.system_sha}, review_sha=${ver.review_sha}. Пристрій: \`${device}\`. Спроба 1 для всіх.`, '');
-L.push(`**Вердикт збігся з очікуваним: ${vAgree} з ${ok.length}.** Критерії збіглися: ${cAgree} з ${cAll} (${cAll ? Math.round((cAgree / cAll) * 100) : 0}%). Відповідей без оцінки: ${rows.length - ok.length}. Токени: ${tokIn} вх. / ${tokOut} вих. (≈$${(tokIn * 0.1e-6 + tokOut * 0.5e-6).toFixed(4)}).`, '');
+L.push('Позначки: критерії рубрики, після « | » — пункти forbidden (✓ = забороненого немає).', '');
+L.push(`**Вердикт збігся з очікуваним: ${vAgree} з ${ok.length}.** Критерії й заборони збіглися: ${cAgree} з ${cAll} (${cAll ? Math.round((cAgree / cAll) * 100) : 0}%). Відповідей без оцінки: ${rows.length - ok.length}. Токени: ${tokIn} вх. / ${tokOut} вих. (≈$${(tokIn * 0.1e-6 + tokOut * 0.5e-6).toFixed(4)}).`, '');
 L.push('| # | Практика | Рівень | Очікувано | Наставник | Вердикт (очік. → наставник) | Збіг критеріїв |', '|---|---|---|---|---|---|---|');
-rows.forEach((r, i) => L.push(`| ${i + 1} | ${r.exercise} | ${r.level} | ${mark(r.expected)} | ${mark(r.got)} | ${r.expected_verdict} → ${r.verdict}${r.verdict === r.expected_verdict ? '' : ' ⚠'} | ${r.got ? `${r.agree}/${r.n}` : '—'} |`));
+rows.forEach((r, i) => L.push(`| ${i + 1} | ${r.exercise} | ${r.level} | ${markRow(r.exp, r.nC)} | ${markRow(r.got, r.nC)} | ${r.expected_verdict} → ${r.verdict}${r.verdict === r.expected_verdict ? '' : ' ⚠'} | ${r.got ? `${r.agree}/${r.n}` : '—'} |`));
 L.push('', '## Розбіжності по критеріях', '');
 for (const r of rows) {
   if (!r.got) { L.push(`- **${r.exercise} / ${r.level}**: без оцінки (HTTP ${r.status}, ${r.verdict})`); continue; }
   const ex = exById.get(r.exercise);
   r.got.forEach((g, k) => {
-    if (g !== r.expected[k]) L.push(`- **${r.exercise} / ${r.level}**, критерій ${k + 1} «${ex.rubric[k]}»: очікувано ${r.expected[k] ? '✓' : '✗'}, наставник ${g ? '✓' : '✗'} — «${r.notes[k]}»`);
+    const what = k < r.nC ? `критерій ${k + 1} «${ex.rubric[k]}»` : `заборона «${ex.forbidden[k - r.nC].label}»`;
+    if (g !== r.exp[k]) L.push(`- **${r.exercise} / ${r.level}**, ${what}: очікувано ${r.exp[k] ? '✓' : '✗'}, наставник ${g ? '✓' : '✗'} — «${r.notes[k]}»`);
   });
 }
 L.push('', '## Порада наставника (tip) для кожного промпту', '');

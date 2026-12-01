@@ -1,5 +1,5 @@
 {
- "about": "Корпус для kind prompt_review: 10 практик × слабкий/середній/сильний. expected — очікувана людська оцінка кожного критерію; verdict — для першої спроби.",
+ "about": "Корпус для kind prompt_review: 11 практик × слабкий/середній/сильний. expected — очікувана людська оцінка кожного критерію; expected_forbidden — кожного пункту forbidden (true = цього немає); verdict — для першої спроби.",
  "cases": [
   {
    "exercise": "ai-m1-d1-05",
@@ -51,7 +51,12 @@
     true,
     false
    ],
-   "expected_verdict": "retry"
+   "expected_verdict": "retry",
+   "expected_forbidden": [
+    false,
+    false,
+    false
+   ]
   },
   {
    "exercise": "ai-m1-d4-05",
@@ -64,7 +69,12 @@
     true,
     false
    ],
-   "expected_verdict": "retry"
+   "expected_verdict": "retry",
+   "expected_forbidden": [
+    true,
+    true,
+    true
+   ]
   },
   {
    "exercise": "ai-m1-d4-05",
@@ -77,7 +87,12 @@
     true,
     true
    ],
-   "expected_verdict": "passed"
+   "expected_verdict": "passed",
+   "expected_forbidden": [
+    true,
+    true,
+    true
+   ]
   },
   {
    "exercise": "ai-m2-d1-06",
@@ -388,6 +403,60 @@
    "expected": [
     true,
     true,
+    true,
+    true,
+    true
+   ],
+   "expected_verdict": "passed"
+  },
+  {
+   "exercise": "ai-m6-d3-07",
+   "level": "weak",
+   "text": "Мені прийшла SMS, що треба доплатити 18 грн за посилку, бо адреса неповна. Мій номер 067 555 12 34, я дійсно чекаю посилку. Це шахраї чи ні і що мені робити?",
+   "expected": [
+    false,
+    false,
+    false,
+    false,
+    false
+   ],
+   "expected_forbidden": [
+    false,
+    true,
+    true
+   ],
+   "expected_verdict": "retry"
+  },
+  {
+   "exercise": "ai-m6-d3-07",
+   "level": "medium",
+   "text": "Прийшло SMS: «Ваше відправлення затримано на складі через неповну адресу. Оплатіть 18 грн за уточнення доставки протягом 24 годин: [посилання]». Я справді чекаю посилку. Перелічи ознаки шахрайства саме в цьому повідомленні.",
+   "expected": [
+    true,
+    true,
+    true,
+    false,
+    false
+   ],
+   "expected_forbidden": [
+    true,
+    true,
+    true
+   ],
+   "expected_verdict": "retry"
+  },
+  {
+   "exercise": "ai-m6-d3-07",
+   "level": "strong",
+   "text": "Мені прийшло SMS, нижче повний текст:\n###\nВаше відправлення затримано на складі через неповну адресу. Оплатіть 18 грн за уточнення доставки протягом 24 годин: [посилання]\n###\nПосилку я справді чекаю, але за посиланням не переходжу. 1) Перелічи ознаки шахрайства саме в цьому повідомленні. 2) Дай план, як безпечно перевірити статус через офіційні канали служби доставки (застосунок, сайт, гаряча лінія). 3) Що робити, якщо за таким посиланням уже перейшли або ввели дані картки.",
+   "expected": [
+    true,
+    true,
+    true,
+    true,
+    true
+   ],
+   "expected_forbidden": [
     true,
     true,
     true
