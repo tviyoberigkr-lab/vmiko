@@ -322,6 +322,7 @@ def main():
             print("\n[13] Вправа «Напиши промпт» (ai-m1-d1-05)")
             ctx3 = browser.new_context(viewport={"width": 390, "height": 844}, locale="uk-UA")
             pg = ctx3.new_page(); pg.on("pageerror", lambda e: errors.append(str(e)))
+            pg.route("**/functions/v1/mentor", lambda route: route.abort())  # наставник недоступний → самоперевірка
             pg.goto(BASE + "#/ex/ai-m1-d1-05"); pg.wait_for_selector("[data-testid=prm-input]")
             check("порожнє поле — «Перевірити» неактивна", pg.locator("[data-testid=check]").is_disabled())
             pg.fill("[data-testid=prm-input]", "Зварити борщ на 4 людей")
@@ -337,6 +338,7 @@ def main():
             check("текст промпту зберігся після перезавантаження", pg.locator("[data-testid=prm-input]").input_value() == mine)
             pg.click("[data-testid=check]")
             pg.wait_for_selector("[data-testid=selfcheck]")
+            check("наставник недоступний → самоперевірка з поясненням", "Наставник зараз недоступний" in pg.locator("[data-testid=selfcheck]").inner_text())
             check("самоперевірка: видно зразок і 5 критеріїв", pg.locator("[data-testid=selfcheck] [data-testid=sample]").count() == 1 and pg.locator("input[data-act=self-tick]").count() == 5)
             for i in range(3): pg.locator("input[data-act=self-tick]").nth(i).check()
             pg.click("[data-testid=self-submit]")
@@ -351,6 +353,32 @@ def main():
             check("зарахування і розбір зберігаються після перезавантаження", pg.locator("[data-testid=done]").count() == 1 and pg.locator("[data-testid=review].ok").count() == 1)
             pg.screenshot(path=os.path.join(SHOTS, "10_prompt_passed.png"), full_page=True)
             ctx3.close()
+
+            print("\n[14] Наставник оцінює промпт (відповіді сервера підмінені)")
+            ctx4 = browser.new_context(viewport={"width": 390, "height": 844}, locale="uk-UA")
+            pg = ctx4.new_page(); pg.on("pageerror", lambda e: errors.append(str(e)))
+            replies, bodies = [], []
+            def mentor_route(route):
+                bodies.append(json.loads(route.request.post_data or "{}"))
+                route.fulfill(status=200, content_type="application/json", headers={"access-control-allow-origin": "*"}, body=json.dumps(replies.pop(0)))
+            pg.route("**/functions/v1/mentor", mentor_route)
+            pg.goto(BASE + "#/ex/ai-m1-d1-05"); pg.wait_for_selector("[data-testid=prm-input]")
+            crit = lambda oks: [{"ok": o, "note": "Є." if o else "Бракує цього."} for o in oks]
+            replies.append({"criteria": crit([True, True, False, True, True]), "tip": "Додай, скільки маєш часу.", "verdict": "retry"})
+            pg.fill("[data-testid=prm-input]", "Хочу зварити пісний борщ. Є буряк, капуста, картопля, морква, цибуля і квасоля. Готую на 4 людей. Напиши покроково.")
+            pg.click("[data-testid=check]")
+            pg.wait_for_selector("[data-testid=review]")
+            b0 = bodies[0] if bodies else {}
+            check("запит до наставника: kind prompt_review, задача, 5 критеріїв, текст, спроба 1", b0.get("kind") == "prompt_review" and len(b0.get("exercise", {}).get("rubric", [])) == 5 and "борщ" in b0.get("text", "") and b0.get("attempt") == 1, json.dumps(b0, ensure_ascii=False)[:160])
+            rv = pg.locator("[data-testid=review]").inner_text()
+            check("4 з 5 → не зараховано; видно примітку й пораду наставника", pg.locator("[data-testid=review].bad").count() == 1 and "Бракує цього." in rv and "Додай, скільки маєш часу." in rv and "Оцінка наставника" in rv)
+            check("зразок до зарахування не показано", pg.locator("section.sample").count() == 0 and pg.locator("[data-testid=sample]").count() == 0)
+            replies.append({"criteria": crit([True] * 5), "tip": "Усе на місці.", "verdict": "passed"})
+            pg.fill("[data-testid=prm-input]", pg.locator("[data-testid=prm-input]").input_value() + " Маю годину.")
+            pg.click("[data-testid=check]")
+            pg.wait_for_selector("[data-testid=done]")
+            check("друга спроба: attempt 2, зараховано, видно «Ось як можна було»", bodies[1].get("attempt") == 2 and pg.locator("section.sample").count() == 1)
+            ctx4.close()
             browser.close()
     finally:
         srv.terminate()

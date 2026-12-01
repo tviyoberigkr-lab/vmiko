@@ -17,3 +17,6 @@ if (!m) { console.error('SYSTEM у файлі не знайдено'); process.e
 const system = m[1];
 const sha = createHash('sha256').update(system, 'utf8').digest('hex').slice(0, 16);
 console.log(`system_sha=${sha} system_chars=${system.length}`);
+// Промпт оцінювача промптів (kind: prompt_review, трек ШІ) — жива функція віддає його як review_sha.
+const rm = src.match(/const REVIEW_SYSTEM = `([\s\S]*?)`;\n/);
+if (rm) console.log(`review_sha=${createHash('sha256').update(rm[1], 'utf8').digest('hex').slice(0, 16)} review_chars=${rm[1].length}`);

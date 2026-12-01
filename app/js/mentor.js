@@ -214,6 +214,62 @@ async function postMentor(body) {
   } finally { clearTimeout(timer); }
 }
 
+/** Запит із капчею: якщо сервер просить перевірку — показуємо вікно й повторюємо один раз. */
+async function postWithCaptcha(body) {
+  let res = await postMentor(body);
+  if (!res.ok && (res.data.error === 'captcha_required' || res.data.error === 'captcha')) {
+    clearPass();
+    const c = await captchaSolver();
+    if (c.cancelled) return { cancelled: true };
+    const retry = { ...body, mentor_pass: '' };
+    if (c.token) retry.captcha_token = c.token;
+    else retry.captcha = 'unavailable';   // віджет не завантажився — сервер залогує turnstile_unavailable
+    res = await postMentor(retry);
+  }
+  if (res.data && res.data.pass) savePass(res.data.pass);
+  return res;
+}
+
+// ------------------------------------------------------------------ оцінка промпту (трек ШІ)
+
+/** Тіло запиту kind: "prompt_review". Чиста функція — під тестом. */
+export function buildReviewBody(exercise, text, attempt, device, pass) {
+  return {
+    device_id: device,
+    kind: 'prompt_review',
+    attempt,
+    exercise: { id: exercise.id || '', title: exercise.title || '', task: exercise.task || '', rubric: exercise.rubric || [] },
+    text: String(text || ''),
+    ...(pass ? { mentor_pass: pass } : {}),
+  };
+}
+
+/**
+ * Відповідь сервера → { criteria, tip } або { error, text }. Помилка означає «наставника немає»:
+ * main.js тоді відкриває самоперевірку, а спробу не рахує.
+ */
+export function interpretReviewResponse(ok, status, data, rubricLen) {
+  const d = data || {};
+  if (!ok) return { error: d.error || status, reason: d.reason || '', text: d.text || 'Наставник зараз недоступний.' };
+  const crit = Array.isArray(d.criteria) ? d.criteria : null;
+  if (!crit || crit.length !== rubricLen || !crit.every((c) => c && typeof c.ok === 'boolean')) {
+    return { error: 'bad_review', text: 'Наставник відповів не за формою.' };
+  }
+  return { criteria: crit.map((c) => ({ ok: c.ok, note: String(c.note || '') })), tip: String(d.tip || ''), verdict: d.verdict };
+}
+
+export async function reviewPrompt(exercise, text, attempt) {
+  if (!AI_ENABLED) return { error: 'disabled', text: '' };
+  if (typeof navigator !== 'undefined' && navigator.onLine === false) return { error: 'offline', text: 'Немає інтернету.' };
+  try {
+    const res = await postWithCaptcha(buildReviewBody(exercise, text, attempt, deviceId(), savedPass()));
+    if (res.cancelled) return { error: 'captcha_cancelled', text: 'Без короткої перевірки наставник не вмикається.' };
+    return interpretReviewResponse(res.ok, res.status, res.data, (exercise.rubric || []).length);
+  } catch (e) {
+    return { error: e.name === 'AbortError' ? 'timeout' : 'network', text: e.name === 'AbortError' ? 'Наставник думає надто довго.' : 'Не вдалося зв\'язатися з наставником.' };
+  }
+}
+
 async function aiHint(exercise, context) {
   // context: { code, attempts, lastCheck }
   const code = (context && context.code) || '';
@@ -229,20 +285,10 @@ async function aiHint(exercise, context) {
   }
   const body = buildMentorBody(exercise, context, deviceId(), savedPass());
   try {
-    let res = await postMentor(body);
-    // Сервер просить капчу: показуємо вікно перевірки й повторюємо запит один раз.
-    if (!res.ok && (res.data.error === 'captcha_required' || res.data.error === 'captcha')) {
-      clearPass();
-      const c = await captchaSolver();
-      if (c.cancelled) {
-        return { level: AI_LEVEL, source: 'ai', text: 'Без короткої перевірки наставник не вмикається. Натисни «Запитати наставника (ШІ)» ще раз, коли будеш готовий.', error: 'captcha_cancelled' };
-      }
-      const retry = { ...body, mentor_pass: '' };
-      if (c.token) retry.captcha_token = c.token;
-      else retry.captcha = 'unavailable';   // віджет не завантажився — сервер залогує turnstile_unavailable
-      res = await postMentor(retry);
+    const res = await postWithCaptcha(body);
+    if (res.cancelled) {
+      return { level: AI_LEVEL, source: 'ai', text: 'Без короткої перевірки наставник не вмикається. Натисни «Запитати наставника (ШІ)» ще раз, коли будеш готовий.', error: 'captcha_cancelled' };
     }
-    if (res.data && res.data.pass) savePass(res.data.pass);
     return interpretMentorResponse(res.ok, res.status, res.data);
   } catch (e) {
     return { level: AI_LEVEL, source: 'ai', text: e.name === 'AbortError' ? 'Наставник думає надто довго. Натисни ще раз — ця спроба не рахується.' : 'Не вдалося зв\'язатися з наставником. Перевір інтернет і спробуй ще раз.', error: e.name === 'AbortError' ? 'timeout' : String(e) };

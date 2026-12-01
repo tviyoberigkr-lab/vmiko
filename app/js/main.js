@@ -6,7 +6,7 @@
 import { editorHtml, syncEditor, handleRunShortcut } from './editor.js';
 import { LocalStorageAdapter, MemoryAdapter, createProgressStore, describeSaveError } from './storage.js';
 import { createDb, ensureServiceWorker } from './db.js';
-import { hintAvailability, getHint, aiApplies, AI_LEVEL } from './mentor.js';
+import { hintAvailability, getHint, aiApplies, AI_LEVEL, reviewPrompt } from './mentor.js';
 import { explainPgError } from './checker.js';
 import { minCharsOf, promptLength, promptReady, promptPassed, LENIENT_FROM_ATTEMPT } from './prompt.js';
 
@@ -524,11 +524,30 @@ function applyReview(ex, text, source, criteria, tip) {
   return review;
 }
 
-/** «Перевірити»: поки наставника немає — одразу самоперевірка (етап 4 додасть ШІ спереду). */
+/** Чому наставник не оцінив — коротко для учня над самоперевіркою. */
+const REVIEW_FALLBACK = {
+  offline: 'Немає інтернету, тож наставник промпт не оцінить. Перевір себе сам: порівняй зі зразком і чесно відміть критерії.',
+  limit: 'Ліміт звернень до наставника на сьогодні вичерпано. Перевір себе сам: порівняй зі зразком і відміть критерії.',
+};
+const REVIEW_FALLBACK_OTHER = 'Наставник зараз недоступний. Перевір себе сам: порівняй зі зразком і відміть критерії.';
+
+/** «Перевірити»: спершу наставник (ШІ); якщо він недоступний — самоперевірка за зразком. */
 async function checkPrompt(ex, text) {
-  if (store.exercise(ex.id).status === 'passed' || !promptReady(ex, text)) return;
+  if (store.exercise(ex.id).status === 'passed' || !promptReady(ex, text) || state.busy) return;
   store.updateExercise(ex.id, { code: text });
-  openSelfCheck(ex, '');
+  const attempt = (store.exercise(ex.id).attempts || 0) + 1;
+  state.busy = true;
+  const btn = $app.querySelector('button[data-act="check-prompt"]');
+  if (btn) { btn.disabled = true; btn.textContent = 'Наставник читає твій промпт…'; }
+  let r;
+  try { r = await reviewPrompt(ex, text, attempt); } finally { state.busy = false; }
+  if (r.error) {
+    // Звернення не відбулося — спроба не рахується; учень оцінює себе сам.
+    openSelfCheck(ex, REVIEW_FALLBACK[r.error] || (r.error === 'captcha_cancelled' ? r.text + ' Можна перевірити себе за зразком.' : REVIEW_FALLBACK_OTHER));
+    return;
+  }
+  applyReview(ex, text, 'mentor', r.criteria, r.tip);
+  rerender();
 }
 
 function openSelfCheck(ex, reason) {

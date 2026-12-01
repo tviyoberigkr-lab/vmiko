@@ -198,6 +198,30 @@ globalThis.fetch = async (url, opts) => {
   const noCode = await mentor.getHint(exSql, 4, { code: '   ', attempts: 2 });
   check('порожній код: наставника не викликаємо', noCode.text.includes('напиши хоч якийсь запит'));
 
+  console.log('\n[7] Оцінка промпту (kind: prompt_review)');
+  const exPr = { id: 'ai-m1-d1-05', type: 'prompt', title: 'Борщ', task: 'Напиши повідомлення', rubric: ['a', 'b', 'c', 'd'], hints: ['1', '2', '3'], sample: 's', minChars: 20 };
+  check('для prompt немає рівня 4 (ШІ-підказки)', mentor.hintAvailability(exPr, { hintsShown: 3, attempts: 5 }).length === 3 && !mentor.aiApplies(exPr));
+  const rb = mentor.buildReviewBody(exPr, 'Мій промпт', 2, 'dev12345678', '');
+  check('тіло: kind, attempt, task, rubric, text; без зайвого', rb.kind === 'prompt_review' && rb.attempt === 2 && rb.exercise.task === 'Напиши повідомлення' && rb.exercise.rubric.length === 4 && rb.text === 'Мій промпт' && !('code' in rb) && !('mentor_pass' in rb));
+  const good = { criteria: [{ ok: true, note: 'x' }, { ok: false, note: 'y' }, { ok: true, note: '' }, { ok: true }], tip: 'Додай b.', verdict: 'retry' };
+  let rr = mentor.interpretReviewResponse(true, 200, good, 4);
+  check('нормальна відповідь → criteria і tip', !rr.error && rr.criteria.length === 4 && rr.criteria[1].ok === false && rr.criteria[3].note === '' && rr.tip === 'Додай b.');
+  check('не та кількість критеріїв → error', mentor.interpretReviewResponse(true, 200, { criteria: [{ ok: true }] }, 4).error === 'bad_review');
+  check('ok не boolean → error', mentor.interpretReviewResponse(true, 200, { criteria: [1, 2, 3, 4].map(() => ({ ok: 'так' })) }, 4).error === 'bad_review');
+  rr = mentor.interpretReviewResponse(false, 429, { error: 'limit', reason: 'device_limit', text: 'Ліміт' }, 4);
+  check('ліміт → error limit з причиною', rr.error === 'limit' && rr.reason === 'device_limit');
+  sent.length = 0;
+  nextReplies.push({ status: 200, data: good });
+  rr = await mentor.reviewPrompt(exPr, 'Мій промпт довгий', 1);
+  check('reviewPrompt шле kind prompt_review і повертає оцінку', sent.length === 1 && sent[0].body.kind === 'prompt_review' && rr.criteria && rr.criteria.length === 4);
+  nextReplies.push({ throw: 'AbortError' });
+  check('таймаут → error timeout', (await mentor.reviewPrompt(exPr, 'Мій промпт довгий', 1)).error === 'timeout');
+  nextReplies.push({ throw: 'TypeError' });
+  check('мережа впала → error network', (await mentor.reviewPrompt(exPr, 'Мій промпт довгий', 1)).error === 'network');
+  nav.onLine = false; sent.length = 0;
+  check('офлайн → error offline без запиту', (await mentor.reviewPrompt(exPr, 'Мій промпт довгий', 1)).error === 'offline' && sent.length === 0);
+  nav.onLine = true;
+
   console.log(`\nУсього: ${passed} ok, ${failed} FAIL`);
   process.exit(failed ? 1 : 0);
 })().catch((e) => { console.error('ПРОВАЛ тесту:', e); process.exit(1); });
