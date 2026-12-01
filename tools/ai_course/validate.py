@@ -1,6 +1,8 @@
 #!/usr/bin/env python3
 """Перевірка контенту курсу «Спілкування з ШІ» (Vmiko). Запуск: python3 validate.py <файл.json|папка> ..."""
-import json, sys, re, glob, os
+import json, sys, re, glob, os, datetime
+STALE_DAYS=90  # факти про сервіси (М4) переглядаємо раз на квартал
+WARN=[]
 ERR=[]
 def err(f,m): ERR.append(f"{f}: {m}")
 def opts_ok(f,eid,opts):
@@ -32,6 +34,13 @@ def check_file(f):
         if not 1<=e.get('minutes',0)<=7: err(f,f"{eid}: minutes 1–7")
         if e.get('device') not in ('any','desktop'): err(f,f"{eid}: device any|desktop")
         t=e.get('type')
+        if 'facts_checked' in e:
+            fc=e['facts_checked']
+            try:
+                dt=datetime.date.fromisoformat(fc)
+                if dt>datetime.date.today(): err(f,f"{eid}: facts_checked у майбутньому ({fc})")
+                elif (datetime.date.today()-dt).days>STALE_DAYS: WARN.append(f"{f}: {eid}: факти перевірено {fc}, понад {STALE_DAYS} днів тому — переглянути")
+            except (TypeError,ValueError): err(f,f"{eid}: facts_checked має бути датою РРРР-ММ-ДД")
         if t=='card':
             s=e.get('screens',[])
             if not 1<=len(s)<=5: err(f,f"{eid}: screens 1–5")
@@ -52,6 +61,19 @@ def check_file(f):
             if len(e.get('hints',[]))!=3: err(f,f"{eid}: hints рівно 3")
             if len(e.get('sample',''))<80: err(f,f"{eid}: sample надто короткий")
             if 'minChars' in e and not isinstance(e['minChars'],int): err(f,f"{eid}: minChars ціле")
+            if 'context' in e and not (isinstance(e['context'],str) and 20<=len(e['context'])<=1500): err(f,f"{eid}: context — текст 20–1500 знаків")
+            if 'forbidden' in e:
+                fb=e['forbidden']
+                if not (isinstance(fb,list) and 1<=len(fb)<=6): err(f,f"{eid}: forbidden — список 1–6 пунктів")
+                else:
+                    for x in fb:
+                        if not isinstance(x,dict) or not isinstance(x.get('label'),str) or not x['label'].strip(): err(f,f"{eid}: forbidden — кожен пункт має label"); continue
+                        for pt in x.get('patterns',[]):
+                            try: re.compile(pt)
+                            except re.error as ex: err(f,f"{eid}: forbidden «{x['label']}»: поганий шаблон {pt!r} ({ex})")
+                        for pt in x.get('patterns',[]):
+                            if re.search(pt,e.get('sample',''),re.I): err(f,f"{eid}: зразок (sample) сам порушує forbidden «{x['label']}» — шаблон {pt!r}")
+            if 'saveAs' in e and not (isinstance(e['saveAs'],str) and 3<=len(e['saveAs'])<=80): err(f,f"{eid}: saveAs — назва 3–80 знаків")
         elif t=='milestone':
             if not e.get('screens') or not e.get('badge',{}).get('title') or not e.get('cta'): err(f,f"{eid}: milestone потребує screens, badge.title/text, cta")
         else: err(f,f"{eid}: невідомий type {t}")
@@ -65,4 +87,5 @@ args=sys.argv[1:] or ['.']
 files=[]
 for a in args: files+= sorted(x for x in glob.glob(os.path.join(a,'**','*.json'),recursive=True) if not x.endswith('index.json')) if os.path.isdir(a) else [a]
 for f in files: check_file(f)
+for w in WARN: print("УВАГА:", w)
 print("\n".join(ERR) if ERR else f"OK: {len(files)} файлів без помилок"); sys.exit(1 if ERR else 0)

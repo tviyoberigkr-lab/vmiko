@@ -425,6 +425,16 @@ def main():
             pg.goto(BASE + "#/ex/m1-d10-01"); pg.wait_for_selector(".card-screen")
             check("SQL-трек: довгий приклад запиту в картці без кнопки копіювання", pg.locator("[data-act=copy]").count() == 0 and pg.locator(".card-screen code").count() > 0)
             ctx6.close()
+
+            print("\n[17] Поле context: готовий текст у вправі")
+            ctx7 = browser.new_context(viewport={"width": 390, "height": 844}, locale="uk-UA", permissions=["clipboard-read", "clipboard-write"])
+            pg = ctx7.new_page(); pg.on("pageerror", lambda e: errors.append(str(e)))
+            pg.goto(BASE + "#/ex/ai-m1-d3-08"); pg.wait_for_selector("[data-testid=context]")
+            ctxt = pg.locator("[data-testid=context] pre").inner_text()
+            check("текст акції показано окремим блоком під умовою", ctxt.startswith("Знижка 15% на пральні машини") and "текст нижче" in pg.locator("p.prompt").inner_text())
+            pg.locator("[data-testid=context] [data-act=copy]").click(); pg.wait_for_timeout(300)
+            check("«Скопіювати текст» кладе його в буфер", pg.evaluate("navigator.clipboard.readText()") == ctxt)
+            ctx7.close()
             browser.close()
     finally:
         srv.terminate()

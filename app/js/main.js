@@ -278,7 +278,8 @@ function promptBody(ex) {
   const passed = st.status === 'passed';
   const min = minCharsOf(ex);
   const len = promptLength(text);
-  const task = `<p class="prompt">${mdc(ex.task, ex)}</p>`;
+  // context — готовий текст (лист, відповідь ШІ, SMS), з яким працює учень; його зручно скопіювати в промпт
+  const task = `<p class="prompt">${mdc(ex.task, ex)}</p>${ex.context ? `<section class="ctx" data-testid="context"><p class="lbl">Текст, з яким працюєш:</p><pre class="prm-ro">${esc(ex.context)}</pre>${copyBtn(ex.context, 'Скопіювати текст')}</section>` : ''}`;
   if (passed) {
     return `${task}
       <p class="lbl">Твій промпт:</p><pre class="prm-ro" data-testid="prm-mine">${esc(st.solution || text)}</pre>

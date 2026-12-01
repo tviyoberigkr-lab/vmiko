@@ -238,7 +238,7 @@ export function buildReviewBody(exercise, text, attempt, device, pass) {
     device_id: device,
     kind: 'prompt_review',
     attempt,
-    exercise: { id: exercise.id || '', title: exercise.title || '', task: exercise.task || '', rubric: exercise.rubric || [] },
+    exercise: { id: exercise.id || '', title: exercise.title || '', task: exercise.task || '', rubric: exercise.rubric || [], ...(exercise.context ? { context: exercise.context } : {}) },
     text: String(text || ''),
     ...(pass ? { mentor_pass: pass } : {}),
   };

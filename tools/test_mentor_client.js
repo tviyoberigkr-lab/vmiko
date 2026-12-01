@@ -203,6 +203,7 @@ globalThis.fetch = async (url, opts) => {
   check('для prompt немає рівня 4 (ШІ-підказки)', mentor.hintAvailability(exPr, { hintsShown: 3, attempts: 5 }).length === 3 && !mentor.aiApplies(exPr));
   const rb = mentor.buildReviewBody(exPr, 'Мій промпт', 2, 'dev12345678', '');
   check('тіло: kind, attempt, task, rubric, text; без зайвого', rb.kind === 'prompt_review' && rb.attempt === 2 && rb.exercise.task === 'Напиши повідомлення' && rb.exercise.rubric.length === 4 && rb.text === 'Мій промпт' && !('code' in rb) && !('mentor_pass' in rb));
+  check('context іде наставнику, коли він є', mentor.buildReviewBody({ ...exPr, context: 'Текст листа' }, 'т', 1, 'dev12345678', '').exercise.context === 'Текст листа' && !('context' in rb.exercise));
   const good = { criteria: [{ ok: true, note: 'x' }, { ok: false, note: 'y' }, { ok: true, note: '' }, { ok: true }], tip: 'Додай b.', verdict: 'retry' };
   let rr = mentor.interpretReviewResponse(true, 200, good, 4);
   check('нормальна відповідь → criteria і tip', !rr.error && rr.criteria.length === 4 && rr.criteria[1].ok === false && rr.criteria[3].note === '' && rr.tip === 'Додай b.');
