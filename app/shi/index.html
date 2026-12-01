@@ -1,0 +1,202 @@
+<!DOCTYPE html>
+<html lang="uk">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>Спілкування з ШІ за 30 днів — безкоштовний пілот · Vmiko</title>
+  <meta name="description" content="30 днів по 30 хвилин: як отримувати від ШІ-асистентів точні й корисні відповіді. Короткі вправи на телефоні, промпти оцінює ШІ-наставник. Набираємо 10 людей у безкоштовний пілот.">
+  <meta name="theme-color" content="#1f5f4a">
+  <meta property="og:title" content="Спілкування з ШІ за 30 днів — безкоштовний пілот">
+  <meta property="og:description" content="Короткі вправи по 2–7 хвилин, 30 хвилин на день. ШІ-наставник оцінює твої промпти.">
+  <meta property="og:type" content="website">
+  <link rel="icon" href="../icons/icon.svg" type="image/svg+xml">
+  <style>
+    :root { --bg: #f6f4ef; --card: #fff; --ink: #1d2421; --muted: #5f6964; --line: #e2ded4; --brand: #1f5f4a; --brand-ink: #fff; --accent: #e8b04b; --ok: #1f7a4d; --ok-bg: #e5f4ea; --bad: #b3261e; --bad-bg: #fbe9e7; --r: 14px; }
+    * { box-sizing: border-box; }
+    html, body { margin: 0; background: var(--bg); color: var(--ink); font: 17px/1.55 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; -webkit-text-size-adjust: 100%; }
+    a { color: var(--brand); }
+    .wrap { max-width: 640px; margin: 0 auto; padding: 0 18px; }
+    header { padding: 14px 0; border-bottom: 1px solid var(--line); }
+    header .wrap { display: flex; align-items: center; justify-content: space-between; }
+    .brand { font-weight: 800; font-size: 1.3rem; color: var(--brand); letter-spacing: -.02em; text-decoration: none; }
+    .hero { padding: 36px 0 28px; }
+    .kicker { display: inline-block; background: var(--brand); color: var(--brand-ink); font-size: .8rem; font-weight: 700; padding: 3px 10px; border-radius: 99px; }
+    h1 { font-size: 2rem; line-height: 1.18; letter-spacing: -.02em; margin: 14px 0 12px; }
+    .lead { font-size: 1.12rem; color: var(--muted); margin: 0 0 22px; }
+    .btn { appearance: none; display: inline-flex; align-items: center; justify-content: center; width: 100%; min-height: 54px; padding: 12px 18px; border-radius: 12px; border: 1px solid var(--brand); background: var(--brand); color: var(--brand-ink); font: inherit; font-weight: 700; font-size: 1.05rem; text-decoration: none; cursor: pointer; }
+    .btn.ghost { background: var(--card); color: var(--brand); }
+    .btn:disabled { opacity: .6; cursor: default; }
+    .row { display: grid; gap: 10px; }
+    section { padding: 26px 0; border-top: 1px solid var(--line); }
+    h2 { font-size: 1.35rem; margin: 0 0 14px; letter-spacing: -.01em; }
+    .card { background: var(--card); border: 1px solid var(--line); border-radius: var(--r); padding: 18px; }
+    ul.ticks { list-style: none; padding: 0; margin: 0; display: grid; gap: 10px; }
+    ul.ticks li { padding-left: 30px; position: relative; }
+    ul.ticks li::before { content: "✓"; position: absolute; left: 4px; top: 0; color: var(--ok); font-weight: 800; }
+    ol.steps { list-style: none; counter-reset: s; padding: 0; margin: 0; display: grid; gap: 12px; }
+    ol.steps li { counter-increment: s; display: grid; grid-template-columns: 36px 1fr; gap: 10px; align-items: start; }
+    ol.steps li::before { content: counter(s); width: 32px; height: 32px; border-radius: 50%; background: var(--brand); color: var(--brand-ink); display: grid; place-items: center; font-weight: 800; }
+    .mods { display: grid; gap: 8px; }
+    .mods div { background: var(--card); border: 1px solid var(--line); border-radius: 10px; padding: 10px 14px; }
+    .mods b { color: var(--brand); margin-right: 6px; }
+    .pilot { background: #fff8e8; border-color: #f0dcae; }
+    form { display: grid; gap: 14px; }
+    label { display: grid; gap: 6px; font-weight: 600; }
+    label small { font-weight: 400; color: var(--muted); }
+    input[type=text], select { font: inherit; padding: 12px 14px; border: 1px solid var(--line); border-radius: 10px; background: #fff; color: var(--ink); min-height: 48px; width: 100%; }
+    input:focus, select:focus { outline: 2px solid var(--brand); outline-offset: 1px; }
+    .check { display: grid; grid-template-columns: 24px 1fr; gap: 10px; font-weight: 400; align-items: start; }
+    .check input { width: 20px; height: 20px; margin-top: 3px; }
+    .hp { position: absolute; left: -9999px; width: 1px; height: 1px; overflow: hidden; }
+    .msg { border-radius: 10px; padding: 12px 14px; }
+    .msg.ok { background: var(--ok-bg); color: var(--ok); }
+    .msg.err { background: var(--bad-bg); color: var(--bad); }
+    details { background: var(--card); border: 1px solid var(--line); border-radius: 10px; padding: 12px 14px; }
+    details + details { margin-top: 8px; }
+    summary { font-weight: 600; cursor: pointer; }
+    details p { margin: 8px 0 0; color: var(--muted); }
+    footer { padding: 26px 0 40px; color: var(--muted); font-size: .85rem; border-top: 1px solid var(--line); }
+    @media (min-width: 700px) { h1 { font-size: 2.4rem; } .btn { width: auto; } .row { grid-template-columns: auto auto; justify-content: start; } }
+  </style>
+</head>
+<body>
+  <header><div class="wrap"><a class="brand" href="../">Vmiko</a><a href="#pilot">Записатися</a></div></header>
+
+  <main>
+    <div class="wrap hero">
+      <span class="kicker">Безкоштовний пілот · 10 місць</span>
+      <h1>Навчися говорити з ШІ так, щоб він справді допомагав</h1>
+      <p class="lead">30 днів по 30 хвилин. Короткі вправи на телефоні — від першої розмови з асистентом до власної системи роботи з ШІ. Твої промпти оцінює ШІ-наставник.</p>
+      <div class="row">
+        <a class="btn" href="#pilot" data-testid="cta">Хочу в пілот</a>
+        <a class="btn ghost" href="../#/ex/ai-m1-d1-01">Спробувати перший урок</a>
+      </div>
+    </div>
+
+    <section><div class="wrap">
+      <h2>Що ти вмітимеш через 30 днів</h2>
+      <ul class="ticks">
+        <li>Писати промпти, після яких не треба перепитувати: задача, контекст, тон, формат.</li>
+        <li>Розпізнавати, де ШІ впевнено вигадує, і перевіряти факти, перш ніж повірити.</li>
+        <li>Швидко робити листи, конспекти, плани, резюме й ідеї для свого бізнесу.</li>
+        <li>Працювати з файлами, фото, пошуком і зображеннями в сучасних асистентах.</li>
+        <li>Не віддавати ШІ те, що не можна, і захищати себе та близьких від шахраїв.</li>
+        <li>Мати власну бібліотеку промптів, яка збирається сама під час курсу.</li>
+      </ul>
+    </div></section>
+
+    <section><div class="wrap">
+      <h2>Як це працює</h2>
+      <ol class="steps">
+        <li><div><b>30 хвилин на день — частинами.</b> 5 хвилин у черзі, 10 увечері: усе зберігається, головна покаже, скільки лишилось на сьогодні.</div></li>
+        <li><div><b>Не лекції, а дія.</b> Одна думка — і одразу практика: обираєш відповідь або пишеш свій промпт.</div></li>
+        <li><div><b>Наставник оцінює.</b> ШІ-наставник читає твій промпт і пояснює, що вийшло, а що доробити.</div></li>
+      </ol>
+    </div></section>
+
+    <section><div class="wrap">
+      <h2>Програма: 6 модулів по 5 днів</h2>
+      <div class="mods">
+        <div><b>М1</b>Як влаштований ШІ: пам'ять, галюцинації, приватність</div>
+        <div><b>М2</b>Анатомія доброго промпту: задача, аудиторія, формат, приклади</div>
+        <div><b>М3</b>Просунуті техніки: кроки, ланцюжки, самоперевірка, шаблони</div>
+        <div><b>М4</b>Можливості асистентів: файли, фото, зображення, пошук, агенти</div>
+        <div><b>М5</b>Лайфхаки на кожен день: листи, навчання, гроші, кар'єра, бізнес</div>
+        <div><b>М6</b>Перевіряй і відповідай: факти, шахрайство, межі ШІ, фінальний проєкт</div>
+      </div>
+    </div></section>
+
+    <section id="pilot"><div class="wrap">
+      <div class="card pilot">
+        <h2>Пілот: 10 людей, 7 днів, безкоштовно</h2>
+        <p style="margin:0 0 16px">Перші 10 учасників проходять перший тиждень курсу безкоштовно. Від тебе — чесний відгук: що було корисно, де незрозуміло, де нудно. Ми напишемо тобі, щойно пілот стартує.</p>
+        <form id="f" novalidate data-testid="form">
+          <label>Як з тобою зв'язатися <small>Telegram (@нік), телефон або пошта</small>
+            <input type="text" name="contact" required maxlength="120" autocomplete="email" data-testid="contact">
+          </label>
+          <label>Як тебе звати <small>необов'язково</small>
+            <input type="text" name="name" maxlength="60" autocomplete="given-name">
+          </label>
+          <label>Для чого тобі ШІ найбільше
+            <select name="goal" data-testid="goal">
+              <option value="">— обери —</option>
+              <option value="work">Для роботи</option>
+              <option value="study">Для навчання</option>
+              <option value="life">Для побуту й особистих справ</option>
+              <option value="business">Для свого бізнесу</option>
+              <option value="other">Інше</option>
+            </select>
+          </label>
+          <label>Скільки на місяць ти вважав би чесною ціною за такий курс після пілоту
+            <select name="price" data-testid="price">
+              <option value="">— обери —</option>
+              <option value="0">Лише безкоштовно</option>
+              <option value="lt100">До 100 грн</option>
+              <option value="100_250">100–250 грн</option>
+              <option value="250_500">250–500 грн</option>
+              <option value="gt500">Понад 500 грн</option>
+            </select>
+          </label>
+          <div class="hp" aria-hidden="true"><label>Не заповнюй це поле <input type="text" name="website" tabindex="-1" autocomplete="off"></label></div>
+          <label class="check"><input type="checkbox" name="consent" required data-testid="consent"><span>Погоджуюсь, що CoLaba Production збереже мій контакт, щоб запросити в пілот і спитати відгук. Контакт не передаємо нікому; щоб видалити його — просто напиши про це у відповідь на наше повідомлення.</span></label>
+          <div id="msg" class="msg" hidden data-testid="msg"></div>
+          <button class="btn" type="submit" data-testid="submit">Записатися в пілот</button>
+        </form>
+      </div>
+    </div></section>
+
+    <section><div class="wrap">
+      <h2>Питання</h2>
+      <details><summary>Чи треба щось платити зараз?</summary><p>Ні. Пілот безкоштовний, картка не потрібна. Ціну після пілоту визначимо з ваших відповідей у формі.</p></details>
+      <details><summary>Мені потрібен платний ChatGPT чи інший асистент?</summary><p>Ні. Для курсу вистачить безкоштовної версії будь-якого популярного ШІ-асистента.</p></details>
+      <details><summary>Я ніколи не користувався ШІ. Мені підійде?</summary><p>Так. Перший модуль починається з того, як ШІ влаштований і як провести з ним першу розмову.</p></details>
+      <details><summary>Що ви робите з моїми даними?</summary><p>Зберігаємо лише те, що ти ввів у форму, щоб зв'язатися щодо пілоту. Не продаємо й не передаємо. Прогрес у курсі лежить на твоєму пристрої.</p></details>
+    </div></section>
+  </main>
+
+  <footer><div class="wrap">Vmiko · CoLaba Production</div></footer>
+
+  <script type="module">
+    // Заявка йде в таблицю Supabase pilot_signups (supabase/migrations/20261201_pilot_signups.sql):
+    // публічний ключ дозволяє лише ДОДАТИ рядок, прочитати заявки може тільки власник.
+    import { SUPABASE_URL, SUPABASE_PUBLISHABLE_KEY, deviceId } from '../js/mentor.js';
+    const f = document.getElementById('f');
+    const msg = document.getElementById('msg');
+    const btn = f.querySelector('button[type=submit]');
+    const DONE_KEY = 'vmiko:pilot-signup';
+    const show = (text, ok) => { msg.hidden = false; msg.className = 'msg ' + (ok ? 'ok' : 'err'); msg.innerHTML = text; };
+    const params = new URLSearchParams(location.search);
+    const source = (params.get('utm_source') || params.get('src') || (document.referrer ? new URL(document.referrer).hostname : '') || '').slice(0, 60) || null;
+    const DONE_HTML = 'Дякуємо, ти в списку! Напишемо, щойно пілот стартує. А поки можеш <a href="../">почати перший урок</a>.';
+    try { if (localStorage.getItem(DONE_KEY)) { show(DONE_HTML, true); } } catch { /* приватний режим */ }
+
+    f.addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const d = new FormData(f);
+      const contact = String(d.get('contact') || '').trim();
+      if (d.get('website')) { show(DONE_HTML, true); f.reset(); return; } // бот заповнив приховане поле
+      if (contact.length < 3) { show('Вкажи, як з тобою зв\'язатися: Telegram, телефон або пошту.', false); f.contact.focus(); return; }
+      if (!d.get('consent')) { show('Потрібна твоя згода, щоб ми могли зберегти контакт.', false); return; }
+      const row = {
+        contact, name: String(d.get('name') || '').trim().slice(0, 60) || null,
+        goal: d.get('goal') || null, price: d.get('price') || null,
+        consent: true, source, device_id: deviceId(),
+      };
+      btn.disabled = true; btn.textContent = 'Надсилаю…';
+      try {
+        const r = await fetch(`${SUPABASE_URL}/rest/v1/pilot_signups`, {
+          method: 'POST',
+          headers: { 'content-type': 'application/json', apikey: SUPABASE_PUBLISHABLE_KEY, prefer: 'return=minimal' },
+          body: JSON.stringify(row),
+        });
+        if (!r.ok) throw new Error('HTTP ' + r.status);
+        try { localStorage.setItem(DONE_KEY, new Date().toISOString()); } catch { /* не критично */ }
+        f.reset(); show(DONE_HTML, true);
+      } catch (err) {
+        console.warn('[pilot] заявка не надіслана', err);
+        show(navigator.onLine === false ? 'Немає інтернету. Спробуй ще раз, коли з\'явиться зв\'язок.' : 'Не вдалося надіслати заявку. Спробуй ще раз за хвилину.', false);
+      } finally { btn.disabled = false; btn.textContent = 'Записатися в пілот'; }
+    });
+  </script>
+</body>
+</html>
