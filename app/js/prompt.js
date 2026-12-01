@@ -57,3 +57,20 @@ export function forbiddenHits(ex, text) {
   }
   return out;
 }
+
+/** Після скількох днів факти про сервіси (поле facts_checked, модуль М4) вважаються застарілими. */
+export const FACTS_STALE_DAYS = 90;
+
+/**
+ * Позначка «факти станом на …» для вправи. null — якщо поля немає або дата зіпсована.
+ * @returns {{ date: string, stale: boolean, days: number } | null} date — у форматі ДД.ММ.РРРР
+ */
+export function factsInfo(ex, now = new Date()) {
+  const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(String(ex.facts_checked || ''));
+  if (!m) return null;
+  const checked = Date.UTC(+m[1], +m[2] - 1, +m[3]);
+  if (Number.isNaN(checked)) return null;
+  const today = Date.UTC(now.getFullYear(), now.getMonth(), now.getDate());
+  const days = Math.floor((today - checked) / 86400000);
+  return { date: `${m[3]}.${m[2]}.${m[1]}`, stale: days > FACTS_STALE_DAYS, days };
+}

@@ -8,7 +8,7 @@ import { LocalStorageAdapter, MemoryAdapter, createProgressStore, describeSaveEr
 import { createDb, ensureServiceWorker } from './db.js';
 import { hintAvailability, getHint, aiApplies, AI_LEVEL, reviewPrompt } from './mentor.js';
 import { explainPgError } from './checker.js';
-import { minCharsOf, promptLength, promptReady, promptPassed, LENIENT_FROM_ATTEMPT, forbiddenOf, forbiddenHits } from './prompt.js';
+import { minCharsOf, promptLength, promptReady, promptPassed, LENIENT_FROM_ATTEMPT, forbiddenOf, forbiddenHits, factsInfo } from './prompt.js';
 
 const $app = document.getElementById('app');
 // Треки: у кожного свої дні; прогрес спільний у сховищі, але id вправ різні (m1-…, ai-m1-…), тож не змішується.
@@ -216,6 +216,7 @@ function renderExercise(id) {
     <div class="progress thin"><div style="width:${Math.round((p.done / p.total) * 100)}%"></div></div>
     <main class="exercise type-${ex.type}" data-ex="${ex.id}">
       ${ex.project ? `<p class="ex-project" data-testid="project">${esc(ex.project)}</p>` : ''}
+      ${factsHtml(ex)}
       <p class="ex-kind">${TYPE_LABEL[ex.type]} · ~${ex.minutes} хв · <span class="st">${STATUS_LABEL[store.exercise(id).status]}</span></p>
       <h1>${esc(ex.title)}</h1>
       ${body}
@@ -296,6 +297,13 @@ function promptBody(ex) {
     ${self ? selfCheckHtml(ex, self) : `<div class="actions"><button class="btn primary" data-act="check-prompt" data-testid="check" ${promptReady(ex, text) && !state.busy ? '' : 'disabled'}>Перевірити</button></div>`}
     ${self ? '' : reviewHtml(ex, st.review)}
     ${hintsHtml(ex)}`;
+}
+
+/** Позначка дати фактів про сервіси (М4): функції асистентів змінюються швидше за курс. */
+function factsHtml(ex) {
+  const f = factsInfo(ex);
+  if (!f) return '';
+  return `<p class="facts${f.stale ? ' stale' : ''}" data-testid="facts">${f.stale ? '⚠ ' : 'ℹ '}Факти про сервіси — станом на ${f.date}.${f.stale ? ' Відтоді минуло понад 3 місяці: назви функцій і тарифи могли змінитися, звір із самим застосунком.' : ''}</p>`;
 }
 
 /** Після зарахування вправи з saveAs: промпт уже в бібліотеці (додається сам) — або кнопка повернути. */

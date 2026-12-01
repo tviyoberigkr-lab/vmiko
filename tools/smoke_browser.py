@@ -498,6 +498,22 @@ def main():
             pg.click("[data-testid=lib-add]")
             check("кнопка «Додати в мою бібліотеку» повертає промпт", pg.locator("[data-testid=lib-link]").count() == 1)
             ctx9.close()
+
+            print("\n[20] facts_checked: дата фактів у вправах М4")
+            ctxA = browser.new_context(viewport={"width": 390, "height": 844}, locale="uk-UA")
+            pg = ctxA.new_page(); pg.on("pageerror", lambda e: errors.append(str(e)))
+            pg.goto(BASE + "#/ex/ai-m4-d4-02"); pg.wait_for_selector("main.exercise")
+            ft = pg.locator("[data-testid=facts]").inner_text() if pg.locator("[data-testid=facts]").count() else ""
+            check("у вправі М4 видно «Факти про сервіси — станом на 30.11.2026»", "станом на 30.11.2026" in ft, ft)
+            pg.goto(BASE + "#/ex/ai-m4-d1-01"); pg.wait_for_selector("main.exercise")
+            check("у вправі без дати позначки немає", pg.locator("[data-testid=facts]").count() == 0)
+            ctxA.close()
+            ctxB = browser.new_context(viewport={"width": 390, "height": 844}, locale="uk-UA")
+            pg = ctxB.new_page(); pg.on("pageerror", lambda e: errors.append(str(e)))
+            pg.add_init_script("{ const R = Date; const T = new R('2027-04-01T12:00:00Z').getTime(); globalThis.Date = class extends R { constructor(...a) { super(...(a.length ? a : [T])); } static now() { return T; } }; }")
+            pg.goto(BASE + "#/ex/ai-m4-d4-02"); pg.wait_for_selector("[data-testid=facts]")
+            check("через 4 місяці — попередження, що функції могли змінитися", "stale" in (pg.locator("[data-testid=facts]").get_attribute("class") or "") and "могли змінитися" in pg.locator("[data-testid=facts]").inner_text())
+            ctxB.close()
             browser.close()
     finally:
         srv.terminate()

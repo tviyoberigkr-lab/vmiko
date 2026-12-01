@@ -57,7 +57,7 @@ for (const [i, c] of corpus.cases.entries()) {
   }
   const gotC = Array.isArray(data.criteria) ? data.criteria.map((x) => x.ok) : null;
   const gotF = Array.isArray(data.forbidden) ? data.forbidden.map((x) => x.ok) : [];
-  // Заборонені пункти рахуємо в загальний збіг поруч із критеріями (у таблиці вони йдуть після « | »).
+  // Заборонені пункти рахуємо в загальний збіг поруч із критеріями (у таблиці вони йдуть після « · »).
   const exp = [...c.expected, ...(c.expected_forbidden || [])];
   const got = gotC ? [...gotC, ...gotF] : null;
   const agree = got ? got.filter((g, k) => g === exp[k]).length : 0;
@@ -66,7 +66,7 @@ for (const [i, c] of corpus.cases.entries()) {
   if (i < corpus.cases.length - 1) await new Promise((r) => setTimeout(r, PAUSE_MS));
 }
 
-const markRow = (a, nC) => (a ? a.slice(0, nC).map((x) => (x ? '✓' : '✗')).join('') + (a.length > nC ? ' | ' + a.slice(nC).map((x) => (x ? '✓' : '✗')).join('') : '') : '—');
+const markRow = (a, nC) => (a ? a.slice(0, nC).map((x) => (x ? '✓' : '✗')).join('') + (a.length > nC ? ' · ' + a.slice(nC).map((x) => (x ? '✓' : '✗')).join('') : '') : '—');
 const ok = rows.filter((r) => r.got);
 const vAgree = ok.filter((r) => r.verdict === r.expected_verdict).length;
 const cAgree = ok.reduce((s, r) => s + r.agree, 0);
@@ -76,7 +76,7 @@ const tokOut = rows.reduce((s, r) => s + (r.usage?.output_tokens || 0), 0);
 const L = [];
 L.push(`# Корпус оцінки промптів (kind: prompt_review) — ${new Date().toISOString().slice(0, 16).replace('T', ' ')} UTC`, '');
 L.push(`Функція: system_sha=${ver.system_sha}, review_sha=${ver.review_sha}. Пристрій: \`${device}\`. Спроба 1 для всіх.`, '');
-L.push('Позначки: критерії рубрики, після « | » — пункти forbidden (✓ = забороненого немає).', '');
+L.push('Позначки: критерії рубрики, після « · » — пункти forbidden (✓ = забороненого немає).', '');
 L.push(`**Вердикт збігся з очікуваним: ${vAgree} з ${ok.length}.** Критерії й заборони збіглися: ${cAgree} з ${cAll} (${cAll ? Math.round((cAgree / cAll) * 100) : 0}%). Відповідей без оцінки: ${rows.length - ok.length}. Токени: ${tokIn} вх. / ${tokOut} вих. (≈$${(tokIn * 0.1e-6 + tokOut * 0.5e-6).toFixed(4)}).`, '');
 L.push('| # | Практика | Рівень | Очікувано | Наставник | Вердикт (очік. → наставник) | Збіг критеріїв |', '|---|---|---|---|---|---|---|');
 rows.forEach((r, i) => L.push(`| ${i + 1} | ${r.exercise} | ${r.level} | ${markRow(r.exp, r.nC)} | ${markRow(r.got, r.nC)} | ${r.expected_verdict} → ${r.verdict}${r.verdict === r.expected_verdict ? '' : ' ⚠'} | ${r.got ? `${r.agree}/${r.n}` : '—'} |`));

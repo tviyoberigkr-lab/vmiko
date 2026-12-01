@@ -171,3 +171,5 @@ textarea.prm[readonly] { opacity: .75; }
 .lib-item { margin: 14px 0; padding: 12px; border: 1px solid var(--line); border-radius: 12px; background: var(--card); }
 .lib-item h2 { font-size: 1.05rem; margin: 0 0 4px; }
 .lib-item .actions { gap: 8px; }
+.facts { margin: 0 0 8px; font-size: .82rem; color: var(--muted); }
+.facts.stale { color: #8a5a00; background: #fff6df; border: 1px solid var(--accent); border-radius: 8px; padding: 6px 8px; }

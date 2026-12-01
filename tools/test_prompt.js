@@ -30,6 +30,10 @@ function check(name, cond, detail = '') {
   check('неповна відповідь (3 з 4 оцінок) — не зараховано', !P.promptPassed([T, T, T], 4, 1));
   check('ok лише true, а не "так"', !P.promptPassed([T, T, 'так', T], 4, 1));
   check('порожня рубрика — не зараховано', !P.promptPassed([], 0, 1));
+  const fi = P.factsInfo({ facts_checked: '2026-11-30' }, new Date(2026, 11, 1));
+  check('factsInfo: дата ДД.ММ.РРРР, свіже', fi.date === '30.11.2026' && !fi.stale && fi.days === 1, JSON.stringify(fi));
+  check('factsInfo: 90 днів — ще свіже, 91 — застаріле', !P.factsInfo({ facts_checked: '2026-11-30' }, new Date(2027, 1, 28)).stale && P.factsInfo({ facts_checked: '2026-11-30' }, new Date(2027, 2, 1)).stale);
+  check('factsInfo: немає поля або зіпсована дата → null', P.factsInfo({}) === null && P.factsInfo({ facts_checked: '30.11.2026' }) === null);
   check('усі критерії, але заборонене є — не зараховано', !P.promptPassed([T, T, T, T], 4, 1, [T, F]));
   check('з 3-ї спроби поблажка не рятує від забороненого', !P.promptPassed([T, T, T, F], 4, 5, [F]));
   check('усі критерії і забороненого немає — зараховано', P.promptPassed([T, T, T, T], 4, 1, [T, T]));
@@ -41,7 +45,7 @@ function check(name, cond, detail = '') {
 
   console.log('[контент треку ШІ]');
   const idx = JSON.parse(fs.readFileSync(path.join(ROOT, 'app/content/ai/index.json'), 'utf8'));
-  let n = 0, nCtx = 0, nFb = 0, nSave = 0;
+  let n = 0, nCtx = 0, nFb = 0, nSave = 0, nFacts = 0;
   const ids = new Set();
   for (const d of idx.days) {
     const day = JSON.parse(fs.readFileSync(path.join(ROOT, 'app', d.file), 'utf8'));
@@ -49,6 +53,7 @@ function check(name, cond, detail = '') {
     for (const e of day.exercises) {
       check(`${e.id}: id унікальний у обох треках`, !ids.has(e.id) && !/^m\d/.test(e.id)); ids.add(e.id);
       check(`${e.id}: тип відомий рушію`, ['card', 'choice', 'milestone', 'prompt'].includes(e.type), e.type);
+      if ('facts_checked' in e) { nFacts++; check(`${e.id}: facts_checked лише в М4`, e.id.startsWith('ai-m4-')); }
       if (e.type !== 'prompt') continue;
       n++;
       check(`${e.id}: task`, typeof e.task === 'string' && e.task.length > 20);
@@ -73,6 +78,7 @@ function check(name, cond, detail = '') {
   check('6 практик із готовим текстом (context)', nCtx === 6, String(nCtx));
   check('4 практики з забороненим (forbidden)', nFb === 4, String(nFb));
   check('21 практика з saveAs (М3 д5, М5, М6 д5)', nSave === 21, String(nSave));
+  check('13 вправ М4 з датою перевірки фактів', nFacts === 13, String(nFacts));
   console.log(`Результат: ${passed} пройдено, ${failed} провалено`);
   process.exit(failed ? 1 : 0);
 })();
