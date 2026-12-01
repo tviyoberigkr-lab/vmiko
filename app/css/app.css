@@ -133,3 +133,23 @@ table.res th { position: sticky; top: 0; background: #f1eee6; font-weight: 700; 
 .save-warn .btn { min-height: 40px; padding: 8px 14px; }
 .settings { display: flex; gap: 8px; flex-wrap: wrap; justify-content: center; margin-bottom: 8px; }
 .settings .btn { flex: 1 1 140px; font-size: .9rem; }
+
+/* Вправа «Напиши промпт» (трек ШІ) */
+textarea.prm { width: 100%; box-sizing: border-box; min-height: 9rem; padding: 12px; border: 1px solid var(--line); border-radius: 10px; background: var(--card); color: var(--ink); font: inherit; line-height: 1.45; resize: vertical; }
+textarea.prm:focus { outline: 2px solid var(--brand); outline-offset: 1px; }
+textarea.prm[readonly] { opacity: .75; }
+.prm-count { margin: 4px 0 0; font-size: .85rem; }
+.prm-ro { white-space: pre-wrap; word-break: break-word; font: inherit; background: var(--card); border: 1px solid var(--line); border-radius: 10px; padding: 12px; margin: 6px 0 12px; }
+.review, .selfcheck, .sample { margin: 14px 0; }
+.review { border: 1px solid var(--line); border-radius: 12px; padding: 12px; background: var(--card); }
+.review.ok { border-color: var(--brand); }
+.review-head { margin: 0 0 8px; font-weight: 700; }
+.crits, .ticks { list-style: none; padding: 0; margin: 0; display: grid; gap: 8px; }
+.crit { display: flex; gap: 8px; align-items: flex-start; }
+.crit .ico { flex: none; width: 1.2em; font-weight: 800; }
+.crit.ok .ico { color: var(--brand); }
+.crit.no .ico { color: #b3412e; }
+.crit .note { color: var(--muted); font-size: .9rem; }
+.ticks label { display: flex; gap: 10px; align-items: flex-start; padding: 8px 10px; border: 1px solid var(--line); border-radius: 10px; background: var(--card); cursor: pointer; }
+.ticks input { margin-top: .25em; width: 1.1em; height: 1.1em; flex: none; }
+.tip { margin: 10px 0 0; }

@@ -8,6 +8,7 @@ import { LocalStorageAdapter, MemoryAdapter, createProgressStore, describeSaveEr
 import { createDb, ensureServiceWorker } from './db.js';
 import { hintAvailability, getHint, aiApplies, AI_LEVEL } from './mentor.js';
 import { explainPgError } from './checker.js';
+import { minCharsOf, promptLength, promptReady, promptPassed, LENIENT_FROM_ATTEMPT } from './prompt.js';
 
 const $app = document.getElementById('app');
 // Треки: у кожного свої дні; прогрес спільний у сховищі, але id вправ різні (m1-…, ai-m1-…), тож не змішується.
@@ -16,7 +17,7 @@ const TRACKS = [
   { key: 'ai', title: 'Спілкування з ШІ', index: 'content/ai/index.json', needsDb: false },
 ];
 const TRACK_KEY = 'vmiko:track'; // вибір треку — налаштування пристрою, не прогрес
-const state = { track: 'sql', tracks: {}, days: [], byId: new Map(), dbStatus: 'idle', dbInfo: null, dbError: null, runResults: {}, checkResults: {}, hintTexts: {}, busy: false };
+const state = { track: 'sql', tracks: {}, days: [], byId: new Map(), selfCheck: {}, dbStatus: 'idle', dbInfo: null, dbError: null, runResults: {}, checkResults: {}, hintTexts: {}, busy: false };
 let store;
 let db;
 
@@ -171,6 +172,7 @@ function renderExercise(id) {
   else if (ex.type === 'sql') body = sqlBody(ex);
   else if (ex.type === 'parsons') body = parsonsBody(ex);
   else if (ex.type === 'milestone') body = milestoneBody(ex);
+  else if (ex.type === 'prompt') body = promptBody(ex);
 
   const next = nextUnpassed(day, idx);
   const done = passed ? `<section class="done" data-testid="done">
@@ -238,6 +240,58 @@ function milestoneBody(ex) {
   return `<div class="badge" data-testid="badge"><div class="badge-ico" aria-hidden="true">★</div><p class="badge-title">${esc(ex.badge.title)}</p>${ex.badge.text ? `<p class="badge-text">${esc(ex.badge.text)}</p>` : ''}</div>
     <div class="actions"><button class="btn" data-act="screen-prev">Назад</button>
     ${st.status !== 'passed' ? `<button class="btn primary" data-act="complete" data-testid="complete">${esc(ex.cta)}</button>` : ''}</div>`;
+}
+
+/*
+ * Вправа «Напиши промпт». Текст учня зберігається в поле code (як SQL-код: обрізання до CODE_MAX,
+ * злиття вкладок). Результат перевірки — у review: { source: 'mentor'|'self', criteria: [{ok, note}], tip, passed, attempt }.
+ * Самоперевірка (self): учень бачить зразок і сам відмічає критерії — режим без мережі.
+ */
+function promptBody(ex) {
+  const st = store.exercise(ex.id);
+  const text = st.code != null ? st.code : '';
+  const passed = st.status === 'passed';
+  const min = minCharsOf(ex);
+  const len = promptLength(text);
+  const task = `<p class="prompt">${md(ex.task)}</p>`;
+  if (passed) {
+    return `${task}
+      <p class="lbl">Твій промпт:</p><pre class="prm-ro" data-testid="prm-mine">${esc(st.solution || text)}</pre>
+      ${reviewHtml(ex, st.review)}
+      <section class="sample" data-testid="sample"><p class="lbl">Ось як можна було:</p><pre class="prm-ro">${esc(ex.sample)}</pre></section>`;
+  }
+  const self = state.selfCheck[ex.id];
+  return `${task}
+    <textarea class="prm" rows="7" data-testid="prm-input" aria-label="Твій промпт" placeholder="Напиши тут повідомлення для чат-асистента…" ${self ? 'readonly' : ''}>${esc(text)}</textarea>
+    <p class="prm-count muted" data-testid="prm-count">${len} ${plural(len, 'знак', 'знаки', 'знаків')}${len < min ? ` · треба щонайменше ${min}` : ''}</p>
+    ${self ? selfCheckHtml(ex, self) : `<div class="actions"><button class="btn primary" data-act="check-prompt" data-testid="check" ${promptReady(ex, text) && !state.busy ? '' : 'disabled'}>Перевірити</button></div>`}
+    ${self ? '' : reviewHtml(ex, st.review)}
+    ${hintsHtml(ex)}`;
+}
+
+function reviewHtml(ex, r) {
+  if (!r || !Array.isArray(r.criteria)) return '';
+  const items = ex.rubric.map((c, i) => {
+    const it = r.criteria[i] || {};
+    return `<li class="crit ${it.ok ? 'ok' : 'no'}"><span class="ico" aria-hidden="true">${it.ok ? '✓' : '✗'}</span><span><b>${esc(c)}</b>${it.note ? `<br><span class="note">${esc(it.note)}</span>` : ''}</span></li>`;
+  }).join('');
+  const who = r.source === 'self' ? 'Твоя самоперевірка' : 'Оцінка наставника (ШІ)';
+  const head = r.passed ? '✓ Зараховано' : (r.attempt >= LENIENT_FROM_ATTEMPT - 1 ? '✗ Ще не все — з третьої спроби вистачить усіх критеріїв, крім одного' : '✗ Ще не все — доповни промпт і перевір знову');
+  return `<section class="review ${r.passed ? 'ok' : 'bad'}" data-testid="review">
+    <p class="review-head">${esc(head)} <span class="muted">· ${esc(who)}</span></p>
+    <ol class="crits">${items}</ol>
+    ${r.tip ? `<p class="tip"><b>Порада:</b> ${md(r.tip)}</p>` : ''}</section>`;
+}
+
+/** Самоперевірка: зразок + чекбокси критеріїв. Стан відміток — лише в пам'яті сторінки, доки учень не підтвердить. */
+function selfCheckHtml(ex, self) {
+  const boxes = ex.rubric.map((c, i) => `<li><label><input type="checkbox" data-act="self-tick" data-i="${i}" ${self.ticks[i] ? 'checked' : ''}> ${esc(c)}</label></li>`).join('');
+  return `<section class="selfcheck" data-testid="selfcheck">
+    ${self.reason ? `<p class="muted">${esc(self.reason)}</p>` : ''}
+    <p class="lbl">Порівняй свій промпт зі зразком:</p><pre class="prm-ro" data-testid="sample">${esc(ex.sample)}</pre>
+    <p class="lbl">Відміть, що є у <b>твоєму</b> промпті:</p><ol class="ticks">${boxes}</ol>
+    <div class="actions"><button class="btn" data-act="self-cancel">Повернутися до тексту</button>
+    <button class="btn primary" data-act="self-submit" data-testid="self-submit">Готово</button></div></section>`;
 }
 
 function miniTable(t) {
@@ -407,6 +461,14 @@ async function onClick(e) {
     case 'complete': // підсумкова картка (milestone): зараховується натисканням кнопки
       if (ex.type === 'milestone' && st.status !== 'passed') { store.updateExercise(ex.id, { attempts: (st.attempts || 0) + 1, status: 'passed', passedAt: new Date().toISOString() }); rerender(); }
       break;
+    case 'check-prompt': await checkPrompt(ex, promptText(ex)); break;
+    case 'self-tick': {
+      const sc = state.selfCheck[ex.id];
+      if (sc) sc.ticks[Number(b.dataset.i)] = b.checked;
+      return; // чекбокс сам показує стан — без перемальовування
+    }
+    case 'self-cancel': delete state.selfCheck[ex.id]; rerender(); break;
+    case 'self-submit': submitSelfCheck(ex); break;
     case 'kw': insertKeyword(b.dataset.k); break;
     case 'run': await runSql(ex, b.dataset.sql === 'parsons' ? (st.parsons || []).join(' ') : editorCode(ex)); break;
     case 'run-sandbox': await runSql(ex, ex.sandbox); break;
@@ -443,6 +505,44 @@ async function onClick(e) {
  */
 function mentorCode(ex, st) {
   return ex.type === 'parsons' ? (st.parsons || []).join(' ') : editorCode(ex);
+}
+
+function promptText(ex) {
+  const ta = $app.querySelector('textarea.prm');
+  if (ta) return ta.value;
+  const st = store.exercise(ex.id);
+  return st.code != null ? st.code : '';
+}
+
+/** Записати результат спроби (наставника чи самоперевірки) і статус вправи. */
+function applyReview(ex, text, source, criteria, tip) {
+  const st = store.exercise(ex.id);
+  const attempt = (st.attempts || 0) + 1;
+  const passed = promptPassed(criteria.map((c) => c.ok === true), ex.rubric.length, attempt);
+  const review = { source, criteria, tip: tip || '', passed, attempt };
+  store.updateExercise(ex.id, { code: text, attempts: attempt, review, status: passed ? 'passed' : 'needs_retry', ...(passed ? { passedAt: new Date().toISOString(), solution: text } : {}) });
+  return review;
+}
+
+/** «Перевірити»: поки наставника немає — одразу самоперевірка (етап 4 додасть ШІ спереду). */
+async function checkPrompt(ex, text) {
+  if (store.exercise(ex.id).status === 'passed' || !promptReady(ex, text)) return;
+  store.updateExercise(ex.id, { code: text });
+  openSelfCheck(ex, '');
+}
+
+function openSelfCheck(ex, reason) {
+  state.selfCheck[ex.id] = { ticks: ex.rubric.map(() => false), reason };
+  rerender();
+}
+
+function submitSelfCheck(ex) {
+  const sc = state.selfCheck[ex.id];
+  if (!sc) return;
+  const criteria = ex.rubric.map((_, i) => ({ ok: !!sc.ticks[i], note: '' }));
+  delete state.selfCheck[ex.id];
+  applyReview(ex, promptText(ex), 'self', criteria, '');
+  rerender();
 }
 
 function editorCode(ex) {
@@ -503,6 +603,8 @@ async function checkSql(ex, sql) {
 }
 
 function onInput(e) {
+  const pt = e.target.closest('textarea.prm');
+  if (pt) { onPromptInput(pt); return; }
   const ta = e.target.closest('textarea.sql');
   if (!ta) return;
   syncEditor(ta);
@@ -513,16 +615,29 @@ function onInput(e) {
   store.updateExercise(ex.id, { code: ta.value, status: st.status === 'passed' ? 'passed' : (st.status === 'needs_retry' ? 'needs_retry' : 'in_progress') });
 }
 
+/** Промпт: автозбереження + лічильник і кнопка без перемальовування (інакше на телефоні стрибає клавіатура). */
+function onPromptInput(ta) {
+  const ex = currentEx();
+  if (!ex) return;
+  const st = store.exercise(ex.id);
+  store.updateExercise(ex.id, { code: ta.value, status: st.status === 'passed' ? 'passed' : (st.status === 'needs_retry' ? 'needs_retry' : 'in_progress') });
+  const len = promptLength(ta.value), min = minCharsOf(ex);
+  const cnt = $app.querySelector('[data-testid=prm-count]');
+  if (cnt) cnt.textContent = `${len} ${plural(len, 'знак', 'знаки', 'знаків')}${len < min ? ` · треба щонайменше ${min}` : ''}`;
+  const btn = $app.querySelector('button[data-act="check-prompt"]');
+  if (btn) btn.disabled = !promptReady(ex, ta.value) || state.busy;
+}
+
 // ------------------------------------------------------------------ маршрутизація
 function route() {
   const h = location.hash || '#/';
   const m = /^#\/ex\/([\w-]+)/.exec(h);
   // зберегти позицію курсора редактора при перерендері
-  const ta = $app.querySelector('textarea.sql');
+  const ta = $app.querySelector('textarea.sql, textarea.prm');
   const sel = ta && document.activeElement === ta ? [ta.selectionStart, ta.selectionEnd] : null;
   if (m && state.byId.has(m[1]) && trackOf(m[1]) !== state.track) setTrack(trackOf(m[1]));
   if (m) renderExercise(m[1]); else renderHome();
-  if (sel) { const t2 = $app.querySelector('textarea.sql'); if (t2) { t2.focus(); t2.setSelectionRange(sel[0], sel[1]); } }
+  if (sel) { const t2 = $app.querySelector('textarea.sql, textarea.prm'); if (t2) { t2.focus(); t2.setSelectionRange(sel[0], sel[1]); } }
 }
 
 // ------------------------------------------------------------------ збереження: банер, експорт, імпорт (група А)
@@ -623,7 +738,7 @@ async function boot() {
     // інша вкладка (або PWA) записала прогрес — зливаємо з нашим, щоб не затерти її зарахування
     window.addEventListener('storage', (e) => {
       if (e.key !== null && e.key !== adapter.fullKey('progress')) return;
-      store.reloadFromDisk().then((changed) => { if (changed && !$app.querySelector('textarea.sql:focus')) rerender(); })
+      store.reloadFromDisk().then((changed) => { if (changed && !$app.querySelector('textarea.sql:focus, textarea.prm:focus')) rerender(); })
         .catch((err) => console.warn('[storage] не вдалося підхопити зміни іншої вкладки', err));
     });
   }
@@ -654,7 +769,7 @@ async function boot() {
       if (s === 'loading' || s === 'restarting') state.dbProgress = info || null;
       if (s === 'ready') { state.dbInfo = info; window.__vmikoDbInfo = info; }
       if (s === 'error') state.dbError = info;
-      if (!progressOnly && !$app.querySelector('textarea.sql:focus')) rerender();
+      if (!progressOnly && !$app.querySelector('textarea.sql:focus, textarea.prm:focus')) rerender();
       else {
         // прогрес або курсор у редакторі — не перемальовуємо, лише оновлюємо статус і кнопки
         if (state.tracks[state.track].needsDb) $app.querySelectorAll('.db-status').forEach((el) => { el.innerHTML = dbStatusText(); });
