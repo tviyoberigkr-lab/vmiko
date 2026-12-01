@@ -21,9 +21,39 @@ h2 { font-size: 1.1rem; margin: 0 0 .5rem; }
 .ex-pos { font-weight: 600; }
 
 .home, .exercise { padding: 16px; }
-.tracks { display: flex; gap: 6px; padding: 10px 16px 0; overflow-x: auto; }
-.tab { flex: 1 1 0; min-width: 0; padding: 10px 8px; border: 1px solid var(--line); border-radius: 10px; background: var(--card); color: var(--muted); font: inherit; font-weight: 600; cursor: pointer; }
-.tab.on { border-color: var(--brand); color: var(--brand); box-shadow: inset 0 -3px 0 var(--brand); }
+/* вітальний екран */
+.welcome { padding: 32px 20px 24px; display: flex; flex-direction: column; min-height: 100vh; }
+.w-brand { font-weight: 800; font-size: 2rem; color: var(--brand); letter-spacing: -.03em; margin-bottom: 18px; }
+.welcome h1 { font-size: 1.6rem; margin: 0 0 10px; }
+.w-lead { color: var(--muted); margin: 0 0 20px; font-size: 1.05rem; }
+.w-points { list-style: none; padding: 0; margin: 0 0 24px; display: grid; gap: 10px; }
+.w-points li { display: grid; grid-template-columns: 32px 1fr; gap: 8px; background: var(--card); border: 1px solid var(--line); border-radius: var(--r); padding: 12px 14px; }
+.w-points li > span { font-size: 1.3rem; line-height: 1.4; }
+.welcome .btn.big { margin-top: auto; }
+.welcome .sig { text-align: center; margin-top: 16px; }
+/* каталог курсів */
+.cat-title { margin: 6px 0 4px; }
+.course-list { display: grid; gap: 12px; margin: 14px 0 8px; }
+.course-card { display: block; background: var(--card); border: 1px solid var(--line); border-radius: var(--r); padding: 16px; text-decoration: none; color: var(--ink); }
+a.course-card:active { border-color: var(--brand); }
+.cc-head { display: flex; align-items: center; gap: 10px; margin-bottom: 4px; }
+.cc-head h2 { margin: 0; font-size: 1.15rem; }
+.cc-icon { font-size: 1.5rem; }
+.cc-tag { margin: 0 0 6px; }
+.cc-meta { color: var(--muted); font-size: .85rem; margin: 0 0 8px; }
+.cc-status { margin: 8px 0 0; font-weight: 700; color: var(--brand); }
+.course-card.soon { opacity: .6; }
+.badge-soon { margin-left: auto; font-size: .72rem; font-weight: 700; text-transform: uppercase; letter-spacing: .04em; background: #ece8de; color: var(--muted); padding: 2px 8px; border-radius: 99px; }
+.resume { border-color: var(--brand); }
+.r-course { margin: 0 0 4px; font-weight: 700; color: var(--brand); }
+/* сторінка курсу */
+.c-intro { margin-bottom: 14px; }
+.c-intro h1 { margin-bottom: 6px; }
+.c-about { background: var(--card); border: 1px solid var(--line); border-radius: var(--r); padding: 12px 16px; margin-bottom: 16px; }
+.c-about summary { font-weight: 700; cursor: pointer; min-height: 32px; display: flex; align-items: center; }
+.c-about h3 { font-size: .95rem; margin: 14px 0 4px; }
+.c-about p, .c-about ul, .c-about ol { margin: 6px 0; }
+.c-about ul, .c-about ol { padding-left: 1.3rem; }
 .mod-title { font-size: 1.05rem; margin: 22px 0 8px; color: var(--brand); }
 .module { color: var(--muted); margin: 0 0 12px; font-size: .9rem; }
 .continue { background: var(--card); border-radius: var(--r); padding: 16px; margin-bottom: 16px; border: 1px solid var(--line); }

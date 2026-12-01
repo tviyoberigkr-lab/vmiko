@@ -12,11 +12,34 @@ import { minCharsOf, promptLength, promptReady, promptPassed, LENIENT_FROM_ATTEM
 
 const $app = document.getElementById('app');
 // Треки: у кожного свої дні; прогрес спільний у сховищі, але id вправ різні (m1-…, ai-m1-…), тож не змішується.
+// Опис курсу для каталогу і сторінки курсу: лише те, що в курсі справді є (кількості днів і вправ рахуються з контенту).
 const TRACKS = [
-  { key: 'sql', title: 'Дата-аналітик', index: 'content/index.json', needsDb: true },
-  { key: 'ai', title: 'Спілкування з ШІ', index: 'content/ai/index.json', needsDb: false },
+  {
+    key: 'sql', title: 'Дата-аналітик', index: 'content/index.json', needsDb: true, icon: '📊',
+    tagline: 'SQL з першої хвилини — на даних справжнього інтернет-магазину',
+    about: 'Вчишся діставати з даних відповіді, які потрібні бізнесу: скільки продали, хто купує, що пішло не так. Запити пишеш і виконуєш просто в браузері — нічого не треба встановлювати.',
+    forWhom: 'Тим, хто хоче нову професію, і тим, кому аналітика потрібна у своїй роботі: маркетологам, фінансистам, логістам, власникам малого бізнесу.',
+    skills: ['Писати SQL-запити: фільтри, сортування, підрахунки, групування', 'Перевіряти, чи відповідь з даних правильна', 'Зробити перший міні-проєкт з аналізу продажів'],
+    note: 'Зараз відкритий перший модуль. Наступні модулі курсу готуються.',
+    perDay: 30,
+  },
+  {
+    key: 'ai', title: 'Спілкування з ШІ', index: 'content/ai/index.json', needsDb: false, icon: '💬',
+    tagline: 'Як отримувати від ChatGPT, Claude і Gemini точні й корисні відповіді',
+    about: 'Курс для звичайних людей, не програмістів. Розберешся, як працює ШІ, навчишся писати промпти, які дають потрібний результат, і перевіряти, чи ШІ не вигадує. Кожну практику оцінює ШІ-наставник.',
+    forWhom: 'Усім, хто користується ШІ-асистентами в роботі чи житті й хоче, щоб відповіді були кращими.',
+    skills: ['Писати промпти з ролью, контекстом, форматом і обмеженнями', 'Користуватися можливостями сучасних асистентів', 'Перевіряти відповіді ШІ й не потрапляти на вигадки'],
+    note: '',
+    perDay: 30,
+  },
+];
+// Напрями, які плануються: показуємо в каталозі з позначкою «скоро», без посилань.
+const SOON = [
+  { icon: '📈', title: 'Бізнес-аналітик', tagline: 'Метрики, звіти й рішення на основі даних' },
+  { icon: '🗄️', title: 'Big Data', tagline: 'Робота з великими обсягами даних' },
 ];
 const TRACK_KEY = 'vmiko:track'; // вибір треку — налаштування пристрою, не прогрес
+const WELCOME_KEY = 'vmiko:welcomed'; // вітальний екран уже бачили — теж налаштування пристрою
 const state = { track: 'sql', tracks: {}, days: [], byId: new Map(), selfCheck: {}, forbiddenWarn: {}, dbStatus: 'idle', dbInfo: null, dbError: null, runResults: {}, checkResults: {}, hintTexts: {}, busy: false };
 let store;
 let db;
@@ -87,9 +110,9 @@ function lastTouched(trackKey) {
   }
   return best;
 }
-function continueTarget() {
+function continueTarget(trackKey = state.track) {
   const g = store.get().current;
-  const curId = g && trackOf(g.exerciseId) === state.track ? g.exerciseId : lastTouched(state.track);
+  const curId = g && trackOf(g.exerciseId) === trackKey ? g.exerciseId : lastTouched(trackKey);
   const cur = curId ? { exerciseId: curId } : null;
   if (cur && state.byId.has(cur.exerciseId)) {
     const { day, idx } = state.byId.get(cur.exerciseId);
@@ -97,25 +120,136 @@ function continueTarget() {
     const n = nextUnpassed(day, idx);
     if (n) return { day, ex: n };
   }
-  for (const day of state.days) { const n = nextUnpassed(day); if (n) return { day, ex: n }; }
+  for (const day of state.tracks[trackKey].days) { const n = nextUnpassed(day); if (n) return { day, ex: n }; }
   return null;
 }
+/** Підсумок курсу: дні, вправи, хвилини, зараховано, чи починав. */
+function trackStats(key) {
+  const t = state.tracks[key];
+  let total = 0, passed = 0, touched = 0, minutes = 0;
+  for (const day of t.days) for (const e of day.exercises) {
+    total++; minutes += e.minutes || 0;
+    const st = store.exercise(e.id).status;
+    if (st === 'passed') passed++;
+    if (st !== 'not_started') touched++;
+  }
+  return { days: t.days.length, total, passed, touched, minutes, pct: total ? Math.round((passed / total) * 100) : 0 };
+}
+/** Курс, яким учень займався останнім (за поточною вправою, інакше за вибором на пристрої); null — ще нічого не починав. */
+function lastTrack() {
+  const g = store.get().current;
+  const byCur = g && trackOf(g.exerciseId);
+  if (byCur) return byCur;
+  let saved = null;
+  try { saved = localStorage.getItem(TRACK_KEY); } catch { /* приватний режим */ }
+  return state.tracks[saved] && trackStats(saved).touched ? saved : null;
+}
+function isFirstRun() {
+  try { if (localStorage.getItem(WELCOME_KEY) || localStorage.getItem(TRACK_KEY)) return false; } catch { /* сховище недоступне — показуємо вітання */ }
+  return Object.keys(store.get().exercises).length === 0;
+}
+function markWelcomed() { try { localStorage.setItem(WELCOME_KEY, '1'); } catch { /* не критично */ } }
 
-// ------------------------------------------------------------------ рендер: головна
-function renderHome() {
-  const target = continueTarget();
+// ------------------------------------------------------------------ рендер: вітання, каталог, сторінка курсу
+const plural3 = (n, a, b, c) => `${n} ${plural(n, a, b, c)}`;
+const fmtHours = (min) => { const h = Math.round(min / 60); return h >= 1 ? `≈${plural3(h, 'година', 'години', 'годин')}` : `${min} хв`; };
+
+function footerHtml() {
+  return `<footer class="foot">
+        <div class="settings" data-testid="settings">
+          <button class="btn" data-act="export" data-testid="export">Зберегти прогрес у файл</button>
+          <button class="btn" data-act="import" data-testid="import">Відновити з файлу</button>
+        </div>
+        <button class="btn link" data-act="reset">Скинути прогрес</button>
+        <p class="sig">CoLaba Production</p>
+      </footer>`;
+}
+
+/** Перший запуск: що таке Vmiko і як тут учаться. */
+function renderWelcome() {
+  $app.innerHTML = `
+    <main class="welcome" data-testid="welcome">
+      <div class="w-brand">Vmiko</div>
+      <h1>Вчися новій навичці уривками по 5 хвилин</h1>
+      <p class="w-lead">Практика з першої хвилини: не відео, а справжні задачі, які ти розв'язуєш сам.</p>
+      <ul class="w-points">
+        <li><span aria-hidden="true">⏱️</span><div><b>Короткі вправи по 3–7 хвилин.</b> Зробив одну — вийшов, повернувся ввечері. Прогрес зберігається сам.</div></li>
+        <li><span aria-hidden="true">📅</span><div><b>Близько 30 хвилин на день.</b> Мінімум дня — 3 вправи, щоб тримати ритм.</div></li>
+        <li><span aria-hidden="true">🧭</span><div><b>Підказки й ШІ-наставник,</b> якщо застряг. Готової відповіді не дає — допомагає дійти самому.</div></li>
+        <li><span aria-hidden="true">🔒</span><div><b>Без реєстрації.</b> Прогрес зберігається на цьому пристрої; його можна зберегти у файл.</div></li>
+      </ul>
+      <a class="btn primary big" href="#/courses" data-testid="welcome-start">Обрати курс</a>
+      <p class="sig">CoLaba Production</p>
+    </main>`;
+}
+
+/** Каталог курсів; угорі — «Продовжити» останнього курсу, щоб повернутися в один дотик. */
+function renderCatalog() {
+  markWelcomed();
+  const lt = lastTrack();
+  let cont = '';
+  if (lt) {
+    const target = continueTarget(lt);
+    const t = state.tracks[lt];
+    if (target) {
+      const idx = target.day.exercises.indexOf(target.ex) + 1;
+      const st = store.exercise(target.ex.id);
+      const saved = st.code && st.code.trim() && st.status !== 'passed' ? ' · твій код збережено' : '';
+      cont = `<section class="continue resume" data-testid="resume">
+        <p class="r-course">${t.icon} ${esc(t.title)}</p>
+        <p class="ctx">«${esc(target.ex.title)}» · ${dayLabel(target.day).replace('День', 'день')}, вправа ${idx} з ${target.day.exercises.length}${saved}</p>
+        <a class="btn primary big" href="#/ex/${target.ex.id}" data-testid="continue">Продовжити</a>
+      </section>`;
+    }
+  }
+  const cards = TRACKS.map((tk) => {
+    const t = state.tracks[tk.key];
+    const s = trackStats(tk.key);
+    const status = s.passed === s.total ? 'Пройдено ✓' : s.passed ? `Пройдено ${s.pct}% · ${s.passed} з ${s.total} вправ` : s.touched ? 'Розпочато' : 'Почати →';
+    return `<a class="course-card" href="#/course/${tk.key}" data-testid="course-${tk.key}">
+        <div class="cc-head"><span class="cc-icon" aria-hidden="true">${t.icon}</span><h2>${esc(t.title)}</h2></div>
+        <p class="cc-tag">${esc(t.tagline)}</p>
+        <p class="cc-meta">${plural3(s.days, 'день', 'дні', 'днів')} · ~${t.perDay} хв на день · ${plural3(s.total, 'вправа', 'вправи', 'вправ')}</p>
+        ${s.touched ? `<div class="progress" role="progressbar" aria-valuenow="${s.passed}" aria-valuemax="${s.total}"><div style="width:${s.pct}%"></div></div>` : ''}
+        <p class="cc-status${s.touched ? '' : ' new'}">${status}</p>
+      </a>`;
+  }).join('');
+  const soon = SOON.map((c) => `<div class="course-card soon" aria-disabled="true">
+        <div class="cc-head"><span class="cc-icon" aria-hidden="true">${c.icon}</span><h2>${esc(c.title)}</h2><span class="badge-soon">скоро</span></div>
+        <p class="cc-tag">${esc(c.tagline)}</p>
+      </div>`).join('');
+  $app.innerHTML = `
+    <header class="top"><div class="brand">Vmiko</div></header>
+    <main class="home catalog" data-testid="catalog">
+      ${cont}
+      <h1 class="cat-title">${lt ? 'Усі курси' : 'Обери курс'}</h1>
+      <p class="muted">Можна вчитися на кількох курсах одночасно — прогрес у кожного свій.</p>
+      <div class="course-list">${cards}${soon}</div>
+      ${footerHtml()}
+    </main>`;
+}
+
+/** Сторінка курсу: опис, загальний прогрес, «Почати/Продовжити», модулі й дні. */
+function renderCourse(key) {
+  if (!state.tracks[key]) { location.hash = '#/'; return; }
+  if (state.track !== key) setTrack(key); else if (state.tracks[key].needsDb) startDb();
+  markWelcomed();
+  const tr = state.tracks[key];
+  const s = trackStats(key);
+  const target = continueTarget(key);
   let cont = '';
   if (target) {
     const st = store.exercise(target.ex.id);
     const idx = target.day.exercises.indexOf(target.ex) + 1;
-    let ctx = st.status === 'not_started' ? `Наступна: «${esc(target.ex.title)}»` : `Ти зупинився на «${esc(target.ex.title)}»`;
-    ctx += ` · ${dayLabel(target.day).toLowerCase()}, вправа ${idx} з ${target.day.exercises.length}`;
+    const fresh = !s.touched;
+    let ctx = fresh ? `Перша вправа: «${esc(target.ex.title)}»` : st.status === 'not_started' ? `Наступна: «${esc(target.ex.title)}»` : `Ти зупинився на «${esc(target.ex.title)}»`;
+    ctx += ` · ${dayLabel(target.day).replace('День', 'день')}, вправа ${idx} з ${target.day.exercises.length}`;
     if (st.code && st.code.trim() && st.status !== 'passed') ctx += ' · твій код збережено';
-    cont = `<section class="continue"><p class="ctx">${ctx}</p><a class="btn primary big" href="#/ex/${target.ex.id}" data-testid="continue">Продовжити</a></section>`;
+    cont = `<section class="continue"><p class="ctx">${ctx}</p><a class="btn primary big" href="#/ex/${target.ex.id}" data-testid="continue">${fresh ? 'Почати курс' : 'Продовжити'}</a></section>`;
   } else {
-    cont = `<section class="continue"><p class="ctx">Усі вправи виконано (${state.days.length} ${plural(state.days.length, 'день', 'дні', 'днів')}). Повтори будь-яку вправу зі списку нижче.</p></section>`;
+    cont = `<section class="continue"><p class="ctx">Усі вправи виконано (${plural3(state.days.length, 'день', 'дні', 'днів')}). Повтори будь-яку вправу зі списку нижче.</p></section>`;
   }
-  const mods = state.tracks[state.track].modules;
+  const mods = tr.modules;
   const days = state.days.map((day, di) => {
     const p = dayProgress(day);
     // Трек ШІ: назва модуля перед його першим днем (М1…М6 у index.json → modules)
@@ -133,24 +267,29 @@ function renderHome() {
       <ol class="ex-list">${items}</ol>
     </section>`;
   }).join('');
-  const tr = state.tracks[state.track];
-  const tabs = TRACKS.map((t) => `<button class="tab${t.key === state.track ? ' on' : ''}" role="tab" aria-selected="${t.key === state.track}" data-act="track" data-track="${t.key}" data-testid="track-${t.key}">${esc(t.title)}</button>`).join('');
+  const modList = mods ? mods : [tr.moduleTitle];
   $app.innerHTML = `
-    <header class="top"><div class="brand">Vmiko</div><div class="db-status" data-testid="db-status">${tr.needsDb ? dbStatusText() : ''}</div></header>
-    <nav class="tracks" role="tablist" aria-label="Трек">${tabs}</nav>
-    <main class="home" data-track="${state.track}">
-      <p class="module">${esc(tr.moduleTitle)}</p>
-      ${state.track === 'ai' ? libraryLinkHtml() : ''}
+    <header class="top"><a class="back" href="#/courses" aria-label="Усі курси" data-testid="to-catalog">←</a><div class="brand">Vmiko</div><div class="db-status" data-testid="db-status">${tr.needsDb ? dbStatusText() : ''}</div></header>
+    <main class="home course" data-track="${key}" data-testid="course-page">
+      <section class="c-intro">
+        <h1><span aria-hidden="true">${tr.icon}</span> ${esc(tr.title)}</h1>
+        <p class="cc-tag">${esc(tr.tagline)}</p>
+        <p class="cc-meta">${plural3(s.days, 'день', 'дні', 'днів')} · ~${tr.perDay} хв на день · ${plural3(s.total, 'вправа', 'вправи', 'вправ')} · ${fmtHours(s.minutes)} практики</p>
+        ${s.touched ? `<div class="progress" role="progressbar" aria-valuenow="${s.passed}" aria-valuemax="${s.total}"><div style="width:${s.pct}%"></div></div><p class="pmeta" data-testid="course-progress">Зараховано ${s.passed} з ${s.total} вправ</p>` : ''}
+      </section>
       ${cont}
+      <details class="c-about"${s.touched ? '' : ' open'} data-testid="course-about">
+        <summary>Про курс</summary>
+        <p>${esc(tr.about)}</p>
+        <h3>Для кого</h3><p>${esc(tr.forWhom)}</p>
+        <h3>Що вмітимеш</h3><ul>${tr.skills.map((x) => `<li>${esc(x)}</li>`).join('')}</ul>
+        <h3>${modList.length > 1 ? `Модулі (${modList.length})` : 'Модуль'}</h3><ol class="c-mods">${modList.map((m) => `<li>${esc(String(m).replace(/^М\d+\.\s*/, ''))}</li>`).join('')}</ol>
+        ${tr.note ? `<p class="muted">${esc(tr.note)}</p>` : ''}
+      </details>
+      ${key === 'ai' ? libraryLinkHtml() : ''}
+      <p class="module">${mods ? 'План курсу' : esc(tr.moduleTitle)}</p>
       ${days}
-      <footer class="foot">
-        <div class="settings" data-testid="settings">
-          <button class="btn" data-act="export" data-testid="export">Зберегти прогрес у файл</button>
-          <button class="btn" data-act="import" data-testid="import">Відновити з файлу</button>
-        </div>
-        <button class="btn link" data-act="reset">Скинути прогрес</button>
-        <p class="sig">CoLaba Production</p>
-      </footer>
+      ${footerHtml()}
     </main>`;
 }
 
@@ -204,12 +343,12 @@ function renderExercise(id) {
   const done = passed ? `<section class="done" data-testid="done">
       <p class="ok">✓ Вправу зараховано</p>
       ${ex.success ? `<p>${md(ex.success)}</p>` : ''}
-      ${next ? `<a class="btn primary big" href="#/ex/${next.id}" data-testid="next">Далі</a>` : `<p>${dayLabel(day)} завершено! 🎉</p><a class="btn primary big" href="#/">До плану</a>`}
+      ${next ? `<a class="btn primary big" href="#/ex/${next.id}" data-testid="next">Далі</a>` : `<p>${dayLabel(day)} завершено! 🎉</p><a class="btn primary big" href="#/course/${ref.track}">До плану курсу</a>`}
     </section>` : '';
 
   $app.innerHTML = `
     <header class="top ex-top">
-      <a class="back" href="#/" aria-label="До плану">←</a>
+      <a class="back" href="#/course/${ref.track}" aria-label="До плану курсу" data-testid="to-course">←</a>
       <div class="ex-pos">${dayLabel(day)} · ${idx + 1} / ${day.exercises.length}</div>
       <div class="db-status small">${state.dbStatus === 'ready' || !state.tracks[ref.track].needsDb ? '' : dbStatusText()}</div>
     </header>
@@ -342,7 +481,7 @@ function renderLibrary() {
       <pre class="prm-ro">${esc(sv.text)}</pre>
       <div class="actions">${copyBtn(sv.text)}<button class="btn link" data-act="lib-remove" data-id="${esc(e.id)}">Прибрати</button></div></section>`).join('');
   $app.innerHTML = `
-    <header class="top ex-top"><a class="back" href="#/" aria-label="До плану">←</a><div class="ex-pos">Моя бібліотека промптів</div></header>
+    <header class="top ex-top"><a class="back" href="#/course/ai" aria-label="До курсу">←</a><div class="ex-pos">Моя бібліотека промптів</div></header>
     <main class="home library">
       ${items.length ? `<p class="muted">Промпти з практик, які варто тримати під рукою: ${items.length}. Нові з'являються самі, щойно зараховуєш вправу з шаблоном (М3 день 5, М5, фінальний проєкт М6).</p>
         <div class="actions">${copyBtn(all, 'Скопіювати всю бібліотеку')}</div>${list}`
@@ -528,7 +667,6 @@ async function onClick(e) {
   }
   if (act === 'export') { exportProgress(); return; }
   if (act === 'import') { importProgress(); return; }
-  if (act === 'track') { setTrack(b.dataset.track); rerender(); return; }
   if (act === 'lib-remove' || act === 'lib-add') {
     const id = b.dataset.id || (currentEx() || {}).id;
     const ref = id && state.byId.get(id);
@@ -777,9 +915,13 @@ function route() {
   const ta = $app.querySelector('textarea.sql, textarea.prm');
   const sel = ta && document.activeElement === ta ? [ta.selectionStart, ta.selectionEnd] : null;
   if (m && state.byId.has(m[1]) && trackOf(m[1]) !== state.track) setTrack(trackOf(m[1]));
+  const c = /^#\/course\/(\w+)/.exec(h);
   if (m) renderExercise(m[1]);
   else if (h.startsWith('#/library')) renderLibrary();
-  else renderHome();
+  else if (c) renderCourse(c[1]);
+  else if (h.startsWith('#/courses')) renderCatalog();
+  else if (isFirstRun()) renderWelcome();
+  else renderCatalog();
   if (sel) { const t2 = $app.querySelector('textarea.sql, textarea.prm'); if (t2) { t2.focus(); t2.setSelectionRange(sel[0], sel[1]); } }
 }
 
@@ -925,7 +1067,8 @@ async function boot() {
   // тільки коли учень перейде в SQL (setTrack → startDb).
   swReady = ensureServiceWorker('sw.js').then((sw) => { window.__vmikoSw = sw; return sw; });
   swReady.catch((e) => console.error('SW failed', e));
-  if (state.tracks[state.track].needsDb) startDb(); else state.dbStatus = 'idle';
+  // Новачкові на вітанні чи в каталозі базу не тягнемо: вона стартує, щойно він відкриє курс «Дата-аналітик» (renderCourse/setTrack).
+  if (state.tracks[state.track].needsDb && (saved || !isFirstRun())) startDb(); else state.dbStatus = 'idle';
   $app.addEventListener('click', (e) => { if (e.target.closest('[data-act="db-retry"]')) db.retry().catch(() => {}); });
 
   $app.addEventListener('click', onClick);
