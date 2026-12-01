@@ -550,6 +550,32 @@ console.log('\n[И] Запобіжник: обсяг, запитання в кі
   q = await post(rev()); qj = await q.json();
   check('денний ліміт пристрою діє і для оцінки → 429 без виклику моделі', q.status === 429 && qj.error === 'limit' && qj.reason === 'device_limit' && anthropicCalls === 0, `${q.status} ${qj.reason}`);
   await db.exec('delete from mentor_ip_burst');
+  check('у схемі note стоїть перед ok (спершу примітка, потім позначка)', Object.keys(lastPayload.output_config.format.schema.properties.criteria.items.properties).join(',') === 'note,ok');
+  await db.exec('delete from mentor_ip_burst');
+  await db.exec("update mentor_usage set calls = 0 where device_id = 'reviewdev0001'");
+  anthropicCalls = 0;
+  anthropicReply = [
+    jsonReply({ criteria: RUB.map((_, i) => ({ ok: i !== 1, note: i === 0 ? 'Добре, що ти вказав продукти.' : 'Є.' })), tip: 'Ти вже написав головне.' }),
+    jsonReply({ criteria: RUB.map(() => ({ ok: true, note: 'У промпті є це.' })), tip: 'У промпті є головне.' }),
+  ];
+  qj = await (await post(rev())).json();
+  check('рід у note/tip → один повтор, тексти замінено, а позначки ok — з першої відповіді',
+    anthropicCalls === 2 && qj.regendered === 1 && qj.criteria[1].ok === false && qj.criteria[0].note === 'У промпті є це.' && qj.tip === 'У промпті є головне.' && qj.verdict === 'retry',
+    JSON.stringify({ calls: anthropicCalls, reg: qj.regendered, ok1: qj.criteria?.[1]?.ok }));
+  check('повтор отримав попередню відповідь і вказівку про рід', lastPayload.messages.length === 3 && /Рід учня невідомий/.test(lastPayload.messages[2].content));
+  anthropicCalls = 0;
+  anthropicReply = [
+    jsonReply({ criteria: RUB.map(() => ({ ok: true, note: 'Є.' })), tip: 'Ти чітко вказала все.' }),
+    jsonReply({ criteria: RUB.map(() => ({ ok: true, note: 'Є.' })), tip: 'Ти знову вказала все.' }),
+  ];
+  qj = await (await post(rev())).json();
+  check('повтор теж з родом → лишається перша відповідь (оцінка не губиться)', anthropicCalls === 2 && qj.regendered === -1 && qj.verdict === 'passed' && /Ти чітко/.test(qj.tip));
+  anthropicCalls = 0;
+  anthropicReply = jsonReply(allOk);
+  qj = await (await post(rev())).json();
+  check('без роду повтору немає', anthropicCalls === 1 && qj.regendered === 0);
+  const c1 = await calls('reviewdev0001');
+  check('повтор рахується в токенах, але звернення одне', c1.calls === 3, JSON.stringify(c1));
   const ver: any = await (await post({ kind: 'version' })).json();
   const rsrc = fs.readFileSync(SRC, 'utf8').match(/const REVIEW_SYSTEM = `([\s\S]*?)`;\n/)![1];
   check('version віддає review_sha = sha256(REVIEW_SYSTEM) з файлу', ver.review_sha === createHash('sha256').update(rsrc, 'utf8').digest('hex').slice(0, 16) && ver.review_chars === rsrc.length, ver.review_sha);

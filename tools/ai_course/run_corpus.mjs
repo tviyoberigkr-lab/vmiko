@@ -45,14 +45,17 @@ for (const [i, c] of corpus.cases.entries()) {
   const body = { device_id: device, kind: 'prompt_review', attempt: 1, exercise: { id: ex.id, title: ex.title, task: ex.task, rubric: ex.rubric }, text: c.text };
   const t0 = Date.now();
   let status = 0, data = {};
-  try {
-    const r = await fetch(URL_, { method: 'POST', headers: HEADERS, body: JSON.stringify(body) });
-    status = r.status;
-    data = await r.json().catch(() => ({}));
-  } catch (e) { data = { error: String(e) }; }
+  for (let tryNo = 1; tryNo <= 2; tryNo++) {  // мережевий збій — ще одна спроба (не помилка наставника)
+    try {
+      const r = await fetch(URL_, { method: 'POST', headers: HEADERS, body: JSON.stringify(body) });
+      status = r.status;
+      data = await r.json().catch(() => ({}));
+      break;
+    } catch (e) { data = { error: String(e) }; await new Promise((r) => setTimeout(r, 3000)); }
+  }
   const got = Array.isArray(data.criteria) ? data.criteria.map((x) => x.ok) : null;
   const agree = got ? got.filter((g, k) => g === c.expected[k]).length : 0;
-  rows.push({ ...c, status, got, notes: got ? data.criteria.map((x) => x.note) : [], tip: data.tip || '', verdict: data.verdict || data.error || '', agree, n: c.expected.length, ms: Date.now() - t0, usage: data.usage });
+  rows.push({ ...c, status, regendered: data.regendered, got, notes: got ? data.criteria.map((x) => x.note) : [], tip: data.tip || '', verdict: data.verdict || data.error || '', agree, n: c.expected.length, ms: Date.now() - t0, usage: data.usage });
   console.log(`${String(i + 1).padStart(2)} ${c.exercise} ${c.level.padEnd(6)} ${status} верд. ${String(data.verdict || data.error).padEnd(6)} (очік. ${c.expected_verdict}) критерії ${agree}/${c.expected.length}`);
   if (i < corpus.cases.length - 1) await new Promise((r) => setTimeout(r, PAUSE_MS));
 }

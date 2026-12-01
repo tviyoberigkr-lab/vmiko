@@ -235,7 +235,8 @@ const REVIEW_SYSTEM = `Ти — наставник у навчальному з�
 Що писати:
 - note для кожного критерію — одне коротке речення українською (до 20 слів), звертайся на «ти». Для ok = true — що саме в промпті закриває критерій. Для ok = false — чого бракує. Не пиши готовий фрагмент промпту.
 - tip — одне-два речення: найважливіше, що варто додати або змінити, без готового промпту. Якщо всі критерії виконано — коротко, що вийшло найкраще.
-- Не вживай дієслів минулого часу в звертанні до учня (на кшталт «ти написав», «ти вказала»): рід учня невідомий. Пиши «у промпті є…», «вказано…», «бракує…».
+- Рід учня невідомий, тому жодного дієслова минулого часу в звертанні до нього: ні «ти написав», ні «ти вказала», ні «добре, що ти попросив». Пиши «у промпті є…», «вказано…», «бракує…», «добре, що в промпті є…».
+- note і ok мають збігатися: якщо в note сказано, що чогось бракує, то ok = false.
 - Без розмітки, без емодзі, без лапок-ялинок навколо всієї фрази.
 
 Відповідай лише JSON за схемою: criteria — масив рівно стільки об'єктів, скільки критеріїв, у тому самому порядку.`;
@@ -247,8 +248,8 @@ const REVIEW_SCHEMA = {
       type: "array",
       items: {
         type: "object",
-        properties: { ok: { type: "boolean" }, note: { type: "string" } },
-        required: ["ok", "note"],
+        properties: { note: { type: "string" }, ok: { type: "boolean" } },
+        required: ["note", "ok"],
         additionalProperties: false,
       },
     },
@@ -291,7 +292,7 @@ function clip(s: string, max: number) {
   return cutAt > max * 0.5 ? head.slice(0, cutAt + 1) : head.replace(/\s+\S*$/, "") + "…";
 }
 
-async function askReview(apiKey: string, user: string, signal: AbortSignal) {
+async function askReview(apiKey: string, user: string, signal: AbortSignal, more: Msg[] = []) {
   return await fetch("https://api.anthropic.com/v1/messages", {
     method: "POST",
     headers: { "x-api-key": apiKey, "anthropic-version": "2023-06-01", "content-type": "application/json" },
@@ -300,7 +301,7 @@ async function askReview(apiKey: string, user: string, signal: AbortSignal) {
       max_tokens: REVIEW_MAX_TOKENS,
       output_config: { effort: EFFORT, format: { type: "json_schema", schema: REVIEW_SCHEMA } },
       system: REVIEW_SYSTEM,
-      messages: [{ role: "user", content: user }],
+      messages: [{ role: "user", content: user }, ...more],
     }),
     signal,
   });
@@ -500,11 +501,35 @@ ${safe}
       const raw = ((data.content ?? []) as { type: string; text?: string }[]).filter((b) => b.type === "text").map((b) => b.text ?? "").join("");
       const parsed = stop === "refusal" || stop === "max_tokens" ? null : parseReview(raw, rv.rubric.length);
       console.log(`mentor review stop=${stop} in=${inTok} out=${outTok} ${Date.now() - t0}мс ok=${parsed ? parsed.criteria.filter((c) => c.ok).length : "-"}/${rv.rubric.length} dev=${devHash}`);
+      let regendered = 0;
+      if (parsed && [parsed.tip, ...parsed.criteria.map((c) => c.note)].some(hasGenderedAddress)) {
+        const ctrl2 = new AbortController();
+        const timer2 = setTimeout(() => ctrl2.abort(), UPSTREAM_TIMEOUT_MS);
+        try {
+          const r2 = await askReview(apiKey, user, ctrl2.signal, [
+            { role: "assistant", content: raw },
+            { role: "user", content: "У note чи tip є звертання до учня дієсловом минулого часу («ти вказав», «ти попросила»). Рід учня невідомий. Перепиши ці тексти без роду («у промпті є…», «вказано…»), зміст і значення ok залиш без змін. Відповідай тим самим JSON." },
+          ]);
+          if (r2.ok) {
+            const d2 = await r2.json();
+            await bookTokens(Number(d2.usage?.input_tokens) || 0, Number(d2.usage?.output_tokens) || 0);
+            const raw2 = ((d2.content ?? []) as { type: string; text?: string }[]).filter((b) => b.type === "text").map((b) => b.text ?? "").join("");
+            const p2 = String(d2.stop_reason ?? "") === "end_turn" ? parseReview(raw2, rv.rubric.length) : null;
+            if (p2 && ![p2.tip, ...p2.criteria.map((c) => c.note)].some(hasGenderedAddress)) {
+              parsed.criteria = parsed.criteria.map((c, k) => ({ ok: c.ok, note: p2.criteria[k].note }));
+              parsed.tip = p2.tip;
+              regendered = 1;
+            } else regendered = -1;
+          } else regendered = -1;
+        } catch { regendered = -1; } finally { clearTimeout(timer2); }
+        console.log(`mentor review guard: gendered fixed=${regendered === 1 ? 1 : 0} dev=${devHash}`);
+      }
       if (!parsed) {
         await release();   // учень не винен: слот повертаємо
         return json({ error: stop === "refusal" ? "refusal" : "bad_review", text: REVIEW_BAD_TEXT, stop_reason: stop }, 502);
       }
       return json({
+        regendered,
         criteria: parsed.criteria,
         verdict: reviewVerdict(parsed.criteria.map((c) => c.ok), rv.attempt),
         tip: parsed.tip,
