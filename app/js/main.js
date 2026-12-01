@@ -24,12 +24,37 @@ let db;
 // ------------------------------------------------------------------ утиліти
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 /** Мінімальна розмітка: **жирний**, `код`, перенос рядка. Спершу екранування — HTML з контенту не виконується. */
-function md(s) {
+function md(s, { copy = false } = {}) {
   return esc(s)
-    .replace(/`([^`]+)`/g, '<code>$1</code>')
+    // Довгий фрагмент у `…` — це шаблон промпту: показуємо блоком із кнопкою «Скопіювати» (лише де copy:
+    // у варіантах відповіді кнопка всередині кнопки-варіанта неможлива). Текст уже екранований, тож у
+    // data-copy його можна класти як є; переноси кодуємо, щоб їх не з'їв \n → <br> нижче.
+    .replace(/`([^`]+)`/g, (m, c) => (copy && c.length >= TEMPLATE_MIN
+      ? `<span class="tpl"><code>${c}</code><button class="btn copy" type="button" data-act="copy" data-copy="${c.replace(/\n/g, '&#10;')}">Скопіювати</button></span>`
+      : `<code>${c}</code>`))
     .replace(/\*\*([^*]+)\*\*/g, '<strong>$1</strong>')
     .replace(/\n/g, '<br>');
 }
+/** З якої довжини фрагмент у `…` вважаємо шаблоном, який варто копіювати. */
+const TEMPLATE_MIN = 60;
+/** Розмітка з кнопками копіювання — лише в треку ШІ (у SQL-треку довгі `…` — приклади запитів, часом навмисно хибні). */
+const mdc = (s, ex) => md(s, { copy: String(ex && ex.id).startsWith('ai-') });
+/** Кнопка копіювання для довільного тексту (зразок промпту, текст context). */
+const copyBtn = (text, label = 'Скопіювати') => `<button class="btn copy" type="button" data-act="copy" data-copy="${esc(text)}">${esc(label)}</button>`;
+
+/** Скопіювати в буфер; запасний шлях — через тимчасове поле (старі WebView, http). */
+async function copyText(text) {
+  try { await navigator.clipboard.writeText(text); return true; } catch { /* нижче — запасний шлях */ }
+  try {
+    const ta = document.createElement('textarea');
+    ta.value = text; ta.setAttribute('readonly', ''); ta.style.cssText = 'position:fixed;left:-9999px;top:0';
+    document.body.appendChild(ta); ta.select();
+    const ok = document.execCommand('copy');
+    ta.remove();
+    return ok;
+  } catch { return false; }
+}
+
 function hashStr(s) { let h = 2166136261; for (const c of s) { h ^= c.charCodeAt(0); h = Math.imul(h, 16777619); } return h >>> 0; }
 function shuffled(arr, seedStr) {
   let a = hashStr(seedStr);
@@ -218,12 +243,12 @@ function cardBody(ex) {
   const st = store.exercise(ex.id);
   const screen = Math.min(st.screen || 0, ex.screens.length);
   if (screen < ex.screens.length) {
-    return `<div class="card-screen"><p>${md(ex.screens[screen])}</p></div>
+    return `<div class="card-screen"><p>${mdc(ex.screens[screen], ex)}</p></div>
       <div class="dots">${ex.screens.map((_, i) => `<span class="${i === screen ? 'on' : ''}"></span>`).join('')}<span class="${screen === ex.screens.length ? 'on' : ''}">?</span></div>
       <div class="actions">${screen > 0 ? '<button class="btn" data-act="screen-prev">Назад</button>' : ''}<button class="btn primary" data-act="screen-next" data-testid="screen-next">Далі</button></div>`;
   }
   const q = ex.question;
-  return `<div class="q"><p>${md(q.prompt)}</p>${optionsHtml(ex, q.options, st.choice, st.revealed)}</div>
+  return `<div class="q"><p>${mdc(q.prompt, ex)}</p>${optionsHtml(ex, q.options, st.choice, st.revealed)}</div>
     <div class="actions"><button class="btn" data-act="screen-prev">Назад до картки</button>
     ${st.status !== 'passed' ? `<button class="btn primary" data-act="check-choice" ${st.choice == null ? 'disabled' : ''}>Перевірити</button>` : ''}</div>`;
 }
@@ -233,7 +258,7 @@ function milestoneBody(ex) {
   const st = store.exercise(ex.id);
   const screen = Math.min(st.screen || 0, ex.screens.length);
   if (screen < ex.screens.length) {
-    return `<div class="card-screen"><p>${md(ex.screens[screen])}</p></div>
+    return `<div class="card-screen"><p>${mdc(ex.screens[screen], ex)}</p></div>
       <div class="dots">${ex.screens.map((_, i) => `<span class="${i === screen ? 'on' : ''}"></span>`).join('')}<span class="${screen === ex.screens.length ? 'on' : ''}">★</span></div>
       <div class="actions">${screen > 0 ? '<button class="btn" data-act="screen-prev">Назад</button>' : ''}<button class="btn primary" data-act="screen-next" data-testid="screen-next">Далі</button></div>`;
   }
@@ -253,12 +278,12 @@ function promptBody(ex) {
   const passed = st.status === 'passed';
   const min = minCharsOf(ex);
   const len = promptLength(text);
-  const task = `<p class="prompt">${md(ex.task)}</p>`;
+  const task = `<p class="prompt">${mdc(ex.task, ex)}</p>`;
   if (passed) {
     return `${task}
       <p class="lbl">Твій промпт:</p><pre class="prm-ro" data-testid="prm-mine">${esc(st.solution || text)}</pre>
       ${reviewHtml(ex, st.review)}
-      <section class="sample" data-testid="sample"><p class="lbl">Ось як можна було:</p><pre class="prm-ro">${esc(ex.sample)}</pre></section>`;
+      <section class="sample" data-testid="sample"><p class="lbl">Ось як можна було:</p><pre class="prm-ro">${esc(ex.sample)}</pre>${copyBtn(ex.sample, 'Скопіювати зразок')}</section>`;
   }
   const self = state.selfCheck[ex.id];
   return `${task}
@@ -304,7 +329,7 @@ function choiceBody(ex) {
   const sandbox = ex.sandbox ? `<div class="sandbox"><pre class="sql-ro">${esc(ex.sandbox)}</pre>
       <button class="btn" data-act="run-sandbox" ${state.dbStatus !== 'ready' ? 'disabled' : ''}>▶ Запустити</button>
       ${resultHtml(state.runResults[ex.id])}</div>` : '';
-  return `<p class="prompt">${md(ex.prompt)}</p>
+  return `<p class="prompt">${mdc(ex.prompt, ex)}</p>
     ${ex.table ? miniTable(ex.table) : ''}
     ${sandbox}
     ${optionsHtml(ex, ex.options, st.choice, st.revealed)}
@@ -442,6 +467,14 @@ async function onClick(e) {
   if (act === 'export') { exportProgress(); return; }
   if (act === 'import') { importProgress(); return; }
   if (act === 'track') { setTrack(b.dataset.track); rerender(); return; }
+  if (act === 'copy') {
+    const ok = await copyText(b.dataset.copy || '');
+    const was = b.textContent;
+    b.textContent = ok ? 'Скопійовано ✓' : 'Не вдалося — виділи й скопіюй вручну';
+    b.classList.toggle('done', ok);
+    setTimeout(() => { b.textContent = was; b.classList.remove('done'); }, 1600);
+    return;
+  }
   const ex = currentEx();
   if (!ex) return;
   const st = store.exercise(ex.id);
