@@ -1,5 +1,5 @@
 -- Події воронки Vmiko (app/js/product.js). CoLaba Production
--- НЕ ЗАСТОСОВАНО: застосувати лише після «так» Романа (01.12.2026), потім у app/js/config.js FUNNEL_ENABLED = true.
+-- Застосовано 01.12.2026 після «так» Романа (Supabase MCP, міграція funnel_events); тоді ж FUNNEL_ENABLED = true.
 --
 -- Що зберігається: анонімний id пристрою, назва події, трек, id дня або модуля, дні від першого відкриття,
 -- час на пристрої і час сервера. Жодних імен, пошти, IP чи тексту відповідей.
@@ -29,7 +29,7 @@ grant insert (client_at, device_id, event, track, ref, days_since) on table publ
 drop policy if exists funnel_events_insert_anon on public.funnel_events;
 create policy funnel_events_insert_anon on public.funnel_events
   for insert to anon
-  with check (true); -- форму рядка перевіряють check-обмеження таблиці
+  with check (device_id is not null and event is not null); -- решту форми рядка перевіряють check-обмеження таблиці
 
 -- Зручне зведення для власника (читається лише з панелі Supabase): унікальні пристрої на кожному кроці.
 create or replace view public.funnel_summary with (security_invoker = true) as

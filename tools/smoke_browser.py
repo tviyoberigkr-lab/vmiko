@@ -36,7 +36,12 @@ def main():
         with sync_playwright() as p:
             browser = p.chromium.launch(executable_path=CHROME, headless=True, args=["--no-sandbox"])
             # Усі старі перевірки — для учня, що вже пройшов онбординг; сам онбординг перевіряє [21] через raw_context.
-            raw_context = browser.new_context
+            # Воронка увімкнена (config.js): тести ніколи не пишуть у справжню таблицю — запити глушимо тут.
+            _raw = browser.new_context
+            def raw_context(**kw):
+                c = _raw(**kw)
+                c.route("**/rest/v1/funnel_events", lambda r: r.fulfill(status=201, body=""))
+                return c
             def onboarded_context(**kw):
                 c = raw_context(**kw)
                 c.add_init_script("try { localStorage.setItem('vmiko:onboarded', 'smoke') } catch (e) {}")
@@ -552,7 +557,7 @@ def main():
             pg.goto(BASE + "#/ex/ai-m1-d1-01"); pg.wait_for_selector("main.exercise")
             check("пряме посилання на вправу відкривається без онбордингу", pg.locator("[data-testid=onboard]").count() == 0)
             ctxD.close()
-            # Воронка: у config.js FUNNEL_ENABLED=false; тут підміняємо на true і ловимо запити до Supabase
+            # Воронка: ловимо запити до Supabase (config.js підмінюємо явно, щоб тест не залежав від прапорця)
             ctxE = raw_context(viewport={"width": 390, "height": 844}, locale="uk-UA", service_workers="block")
             pg = ctxE.new_page(); pg.on("pageerror", lambda e: errors.append(str(e)))
             cfg = open(os.path.join(ROOT, "app", "js", "config.js"), encoding="utf-8").read().replace("FUNNEL_ENABLED = false", "FUNNEL_ENABLED = true")
@@ -578,10 +583,12 @@ def main():
             ctxF = raw_context(viewport={"width": 390, "height": 844}, locale="uk-UA", service_workers="block")
             pg = ctxF.new_page(); pg.on("pageerror", lambda e: errors.append(str(e)))
             hits = []
+            cfg_off = open(os.path.join(ROOT, "app", "js", "config.js"), encoding="utf-8").read().replace("FUNNEL_ENABLED = true", "FUNNEL_ENABLED = false")
+            pg.route("**/js/config.js", lambda r: r.fulfill(status=200, content_type="text/javascript", body=cfg_off))
             pg.route("**/rest/v1/**", lambda r: (hits.append(r.request.url), r.fulfill(status=201, body="")))
             pg.goto(BASE); pg.wait_for_selector("[data-testid=onboard]"); pg.click("[data-testid=ob-skip]"); pg.click("[data-testid=ob-track-ai]")
             pg.wait_for_selector("[data-testid=continue]"); pg.wait_for_timeout(2500)
-            check("з FUNNEL_ENABLED=false (як зараз у config.js) жодного запиту воронки", not hits, str(hits))
+            check("з FUNNEL_ENABLED=false жодного запиту воронки (вимикач працює)", not hits, str(hits))
             ctxF.close()
             browser.close()
     finally:

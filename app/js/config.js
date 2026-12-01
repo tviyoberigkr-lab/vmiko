@@ -28,7 +28,7 @@ export const TURNSTILE_LOAD_TIMEOUT_MS = 8000;
 
 /**
  * Події воронки (app/js/product.js) у таблицю Supabase funnel_events.
- * false = нічого не надсилаємо і не накопичуємо. Увімкнути (true) лише ПІСЛЯ того, як таблицю створено
- * міграцією supabase/migrations/20261201_funnel_events.sql (рішення Романа).
+ * false = нічого не надсилаємо і не накопичуємо. Увімкнено 01.12.2026 (рішення Романа) після того, як
+ * таблицю створено міграцією supabase/migrations/20261201_funnel_events.sql.
  */
-export const FUNNEL_ENABLED = false;
+export const FUNNEL_ENABLED = true;
