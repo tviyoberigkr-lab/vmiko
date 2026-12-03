@@ -1,0 +1,18 @@
+# Vmiko — Dependabot. CoLaba Production
+# Дії GitHub у workflow закріплені точним хешем коміту (03.12.2026, перевірка безпеки): підмінена мітка версії
+# у чужому репозиторії більше не потрапить у наші запуски сама. Щоб хеші не застаріли — сталий графік,
+# такий самий, як у Syto: 1-го числа щомісяця о 09:00 за Києвом Dependabot відкриває ОДИН запит на злиття
+# з оновленими хешами.
+version: 2
+updates:
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: monthly   # завжди 1-го числа
+      time: "09:00"
+      timezone: Europe/Kyiv
+    groups:
+      actions:
+        patterns: ["*"]
+    commit-message:
+      prefix: "дії GitHub"
