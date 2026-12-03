@@ -1,5 +1,5 @@
 -- Безпека (перевірка 03.12.2026). CoLaba Production
--- НЕ застосовано: чекає «так» Романа.
+-- Застосовано 03.12.2026 після «так» Романа (Supabase MCP, міграція revoke_unused_grants).
 --
 -- 1) Таблиці лічильників наставника (mentor_usage, mentor_ip_burst, mentor_usage_archive) читає й пише
 --    лише service_role через функції mentor_*. Але в живій базі роль anon (будь-хто з публічним ключем)
