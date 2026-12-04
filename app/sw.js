@@ -16,7 +16,7 @@
 const PGLITE_VERSION = '0.5.17';
 const DATASET_VERSION = 'koshyk-1.0.0';
 const HEAVY_VERSION = `heavy-pglite-${PGLITE_VERSION}-${DATASET_VERSION}`;
-const SHELL_VERSION = 'shell-v9';
+const SHELL_VERSION = 'shell-v10';
 const SHELL = [
   './', 'index.html', 'manifest.webmanifest', 'css/app.css',
   'js/main.js', 'js/editor.js', 'js/storage.js', 'js/db.js', 'js/db-worker.js', 'js/sqlrunner.js', 'js/checker.js', 'js/mentor.js', 'js/config.js', 'js/perf.js', 'js/prompt.js', 'js/product.js',

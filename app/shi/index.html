@@ -5,13 +5,14 @@
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <title>Спілкування з ШІ за 30 днів — безкоштовний пілот · Vmiko</title>
   <meta name="description" content="30 днів по 30 хвилин: як отримувати від ШІ-асистентів точні й корисні відповіді. Короткі вправи на телефоні, промпти оцінює ШІ-наставник. Набираємо 10 людей у безкоштовний пілот.">
-  <meta name="theme-color" content="#1f5f4a">
+  <meta name="theme-color" content="#0a0c0b">
+  <meta name="color-scheme" content="dark">
   <meta property="og:title" content="Спілкування з ШІ за 30 днів — безкоштовний пілот">
   <meta property="og:description" content="Короткі вправи по 2–7 хвилин, 30 хвилин на день. ШІ-наставник оцінює твої промпти.">
   <meta property="og:type" content="website">
   <link rel="icon" href="../icons/icon.svg" type="image/svg+xml">
   <style>
-    :root { --bg: #f6f4ef; --card: #fff; --ink: #1d2421; --muted: #5f6964; --line: #e2ded4; --brand: #1f5f4a; --brand-ink: #fff; --accent: #e8b04b; --ok: #1f7a4d; --ok-bg: #e5f4ea; --bad: #b3261e; --bad-bg: #fbe9e7; --r: 14px; }
+    :root { color-scheme: dark; --bg: #0a0c0b; --card: #141816; --ink: #e8ece9; --muted: #9ba6a1; --line: #29302c; --brand: #4cc095; --brand-ink: #04110b; --accent: #f0bd5a; --ok: #5fd197; --ok-bg: #11261a; --bad: #ff8a80; --bad-bg: #2b1513; --r: 14px; }
     * { box-sizing: border-box; }
     html, body { margin: 0; background: var(--bg); color: var(--ink); font: 17px/1.55 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; -webkit-text-size-adjust: 100%; }
     a { color: var(--brand); }
@@ -19,7 +20,7 @@
     header { padding: 14px 0; border-bottom: 1px solid var(--line); }
     header .wrap { display: flex; align-items: center; justify-content: space-between; }
     .brand { font-weight: 800; font-size: 1.3rem; color: var(--brand); letter-spacing: -.02em; text-decoration: none; }
-    .hero { padding: 36px 0 28px; }
+    .wrap.hero { padding: 36px 18px 28px; }
     .kicker { display: inline-block; background: var(--brand); color: var(--brand-ink); font-size: .8rem; font-weight: 700; padding: 3px 10px; border-radius: 99px; }
     h1 { font-size: 2rem; line-height: 1.18; letter-spacing: -.02em; margin: 14px 0 12px; }
     .lead { font-size: 1.12rem; color: var(--muted); margin: 0 0 22px; }
@@ -39,11 +40,11 @@
     .mods { display: grid; gap: 8px; }
     .mods div { background: var(--card); border: 1px solid var(--line); border-radius: 10px; padding: 10px 14px; }
     .mods b { color: var(--brand); margin-right: 6px; }
-    .pilot { background: #fff8e8; border-color: #f0dcae; }
+    .pilot { background: #221d10; border-color: #5a4a22; }
     form { display: grid; gap: 14px; }
     label { display: grid; gap: 6px; font-weight: 600; }
     label small { font-weight: 400; color: var(--muted); }
-    input[type=text], select { font: inherit; padding: 12px 14px; border: 1px solid var(--line); border-radius: 10px; background: #fff; color: var(--ink); min-height: 48px; width: 100%; }
+    input[type=text], select { font: inherit; padding: 12px 14px; border: 1px solid var(--line); border-radius: 10px; background: #0f1311; color: var(--ink); min-height: 48px; width: 100%; }
     input:focus, select:focus { outline: 2px solid var(--brand); outline-offset: 1px; }
     .check { display: grid; grid-template-columns: 24px 1fr; gap: 10px; font-weight: 400; align-items: start; }
     .check input { width: 20px; height: 20px; margin-top: 3px; }
