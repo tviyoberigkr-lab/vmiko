@@ -5,14 +5,16 @@
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <title>Vmiko — вчишся, коли робиш: ШІ і дата-аналітика</title>
   <meta name="description" content="Короткі вправи по 2–7 хвилин, 30 хвилин на день: спілкування з ШІ і дата-аналітика (SQL просто в браузері).">
-  <meta name="theme-color" content="#1f5f4a">
+  <meta name="theme-color" content="#0a0c0b">
+  <meta name="color-scheme" content="dark">
+  <style>html,body{background:#0a0c0b;color:#e8ece9}</style>
   <link rel="manifest" href="manifest.webmanifest">
   <link rel="icon" href="icons/icon.svg" type="image/svg+xml">
   <link rel="apple-touch-icon" href="icons/icon-192.png">
   <link rel="stylesheet" href="css/app.css">
 </head>
 <body>
-  <div id="app"><main class="boot"><p>Vmiko завантажується…</p></main></div>
+  <div id="app"><main class="boot" aria-busy="true"><img class="boot-logo" src="icons/icon.svg" alt=""><p class="boot-name">Vmiko</p><div class="boot-bar" role="progressbar" aria-label="Vmiko завантажується"><div></div></div></main></div>
   <noscript>Для роботи Vmiko потрібен JavaScript.</noscript>
   <script type="module" src="js/main.js"></script>
 </body>
