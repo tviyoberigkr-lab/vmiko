@@ -1,12 +1,13 @@
 # Vmiko — навчання дата-аналітики через практику
 
-Україномовний застосунок (PWA): SQL-вправи по 3–7 хвилин просто в браузері, з перевіркою на прихованих даних.
-Зараз це прототип: безкоштовний модуль М1 повністю — 12 днів (123 вправи), датасет D1 «Кошик».
+Україномовний застосунок (PWA): короткі вправи просто в браузері. Два треки:
+- **Спілкування з ШІ** — 6 модулів по 5 днів (30 днів, 253 вправи), промпти оцінює ШІ-наставник; лендинг пілоту — `app/shi/`.
+- **Дата-аналітик (SQL)** — безкоштовний модуль М1 повністю: 12 днів (123 вправи), датасет D1 «Кошик», перевірка на прихованих даних.
 
-- Специфікація треку: `docs/track_data_analyst.md`
+- Специфікація SQL-треку: `docs/track_data_analyst.md`; курс «Спілкування з ШІ»: `docs/ai_course/`
 - Схема бази «Кошик»: `docs/schema_koshyk.md`
 - Чому зроблено саме так (і зауваження до спеки): `docs/decisions.md`
-- Що готово, що далі, відомі проблеми: `docs/status.md`
+- Що готово, що далі, відомі проблеми: `docs/status.md` (знімок станом на 22.11.2026)
 
 ---
 
@@ -43,9 +44,12 @@
 
 ```
 npm install                      # один раз: ставить PGlite для тестів
-node tools/test_gen.js           # генератор датасету: обсяги, закладені інсайти, частка дублікатів
-node tools/test_checker.js       # порівняння результатів SQL (модульні + на справжньому Postgres)
-node tools/test_content.js       # уроки: еталони на обох наборах, стартовий код, Parsons, підказки, index.json, content_cases.json
+npm test                         # усі тести без браузера (перелік — у package.json), серед них:
+node tools/test_gen.js           #   генератор датасету: обсяги, закладені інсайти, частка дублікатів
+node tools/test_checker.js       #   порівняння результатів SQL (модульні + на справжньому Postgres)
+node tools/test_content.js       #   уроки: еталони на обох наборах, стартовий код, Parsons, підказки, index.json, content_cases.json
+node tools/check_versions.js     #   версії PGlite/датасету в sw.js, контенті й db-worker.js збігаються
+npm run test:mentor-server       # серверна логіка наставника на PGlite, без мережі (Node 22+)
 python3 tools/smoke_browser.py   # застосунок у headless Chrome (потрібен pip install playwright і Chrome)
 ```
 
@@ -54,16 +58,22 @@ python3 tools/smoke_browser.py   # застосунок у headless Chrome (по
 ```
 app/                      ← це і є сайт (його публікує GitHub Pages)
   index.html, css/, icons/, manifest.webmanifest, sw.js (офлайн)
-  js/main.js              інтерфейс: план дня, вправи 4 типів, підказки
+  shi/index.html          лендинг пілоту треку «Спілкування з ШІ» (заявки — у Supabase)
+  js/main.js              інтерфейс: онбординг, план дня, вправи всіх типів, підказки
+  js/product.js           онбординг, «порція на сьогодні», події воронки
+  js/prompt.js            правила вправи «Напиши промпт»
+  js/config.js            налаштування, які змінює власник (капча, воронка)
   js/storage.js           збереження прогресу (зараз localStorage; потім підміняється на Supabase)
   js/db.js, db-worker.js  PostgreSQL (PGlite) в окремому потоці, таймаут 10 с
   js/sqlrunner.js         безпечне виконання запиту учня, завантаження датасету
   js/checker.js           порівняння результату учня з еталоном
-  js/mentor.js            ШІ-наставник — поки заглушка (підказки рівнів 1–2 від автора працюють)
-  content/                уроки у форматі JSON
+  js/mentor.js            клієнт ШІ-наставника (Supabase Edge Function `mentor`): підказка рівня 4 і оцінка промптів
+  content/                уроки у форматі JSON: m1/ — SQL-трек, ai/ — трек ШІ (формат його вправ — docs/ai_course/ДЛЯ_РУШІЯ.md)
   data/                   датасети JSON (видимий і прихований) — генеруються
   vendor/pglite/          PGlite 0.5.17 (копія з npm; Apache 2.0)
 data/                     ті самі датасети в SQL (CREATE TABLE + INSERT) — для pgAdmin/DBeaver
+supabase/                 Edge Function `mentor` і міграції бази (застосовує власник)
+build/mentor/             збірка функції для деплою без коментарів (tools/build_mentor.mjs)
 tools/                    генератор, тести, локальний сервер
 docs/                     специфікація, схема, рішення, статус, скриншоти
 ```

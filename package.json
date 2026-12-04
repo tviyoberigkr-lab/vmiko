@@ -5,10 +5,10 @@
   "description": "Vmiko — навчання дата-аналітики через практику. CoLaba Production",
   "scripts": {
     "gen": "node tools/gen_koshyk.js",
-    "build:db": "node tools/build_db.js",
+    "build": "node tools/gen_koshyk.js",
     "vendor": "node tools/vendor_pglite.js",
-    "build": "node tools/gen_koshyk.js && node tools/build_db.js",
-    "test": "node tools/test_gen.js && node tools/test_checker.js && node tools/test_content.js && node tools/test_storage.js && node tools/test_prompt.js && node tools/test_product.js",
+    "test": "node tools/test_gen.js && node tools/test_checker.js && node tools/test_content.js && node tools/test_storage.js && node tools/test_prompt.js && node tools/test_product.js && node tools/test_mentor_client.js && node tools/check_versions.js",
+    "test:mentor-server": "node --experimental-strip-types tools/test_mentor_server.mts",
     "serve": "node tools/serve.js"
   },
   "devDependencies": {
