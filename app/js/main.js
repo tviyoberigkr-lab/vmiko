@@ -8,7 +8,7 @@ import { LocalStorageAdapter, MemoryAdapter, createProgressStore, describeSaveEr
 import { createDb, ensureServiceWorker } from './db.js';
 import { hintAvailability, getHint, aiApplies, AI_LEVEL, reviewPrompt, deviceId, SUPABASE_URL, SUPABASE_PUBLISHABLE_KEY } from './mentor.js';
 import { FUNNEL_ENABLED } from './config.js';
-import { ONBOARD_KEY, needsOnboarding, todayPortion, funnelTick } from './product.js';
+import { ONBOARD_KEY, needsOnboarding, todayPortion, funnelTick, PATH_KEY, placementLevel, recommendedGoal, parsePath } from './product.js';
 import { explainPgError } from './checker.js';
 import { minCharsOf, promptLength, promptReady, promptPassed, LENIENT_FROM_ATTEMPT, forbiddenOf, forbiddenHits, factsInfo } from './prompt.js';
 
@@ -16,10 +16,10 @@ const $app = document.getElementById('app');
 // Треки: у кожного свої дні; прогрес спільний у сховищі, але id вправ різні (m1-…, ai-m1-…), тож не змішується.
 const TRACKS = [
   { key: 'sql', title: 'Дата-аналітик', index: 'content/index.json', needsDb: true },
-  { key: 'ai', title: 'Спілкування з ШІ', index: 'content/ai/index.json', needsDb: false },
+  { key: 'ai', title: 'Спілкування з ШІ', index: 'content/course-ai/index.json', needsDb: false },
 ];
 const TRACK_KEY = 'vmiko:track'; // вибір треку — налаштування пристрою, не прогрес
-const state = { onboardStep: 0, track: 'sql', tracks: {}, days: [], byId: new Map(), selfCheck: {}, forbiddenWarn: {}, dbStatus: 'idle', dbInfo: null, dbError: null, runResults: {}, checkResults: {}, hintTexts: {}, busy: false };
+const state = { onboardStep: 0, place: null, track: 'sql', tracks: {}, days: [], byId: new Map(), selfCheck: {}, forbiddenWarn: {}, dbStatus: 'idle', dbInfo: null, dbError: null, runResults: {}, checkResults: {}, hintTexts: {}, busy: false };
 let store;
 let db;
 
@@ -67,7 +67,7 @@ function shuffled(arr, seedStr) {
 }
 const STATUS_LABEL = { not_started: 'не почато', in_progress: 'в процесі', submitted: 'перевіряється', passed: 'зроблено', needs_retry: 'спробуй ще' };
 const STATUS_ICON = { not_started: '○', in_progress: '◐', submitted: '…', passed: '✓', needs_retry: '↻' };
-const TYPE_LABEL = { card: 'Картка', choice: 'Вибір', sql: 'SQL-задача', parsons: 'Збери з блоків', milestone: 'Підсумок', prompt: 'Напиши промпт' };
+const TYPE_LABEL = { card: 'Картка', choice: 'Вибір', sql: 'SQL-задача', parsons: 'Збери з блоків', milestone: 'Підсумок', prompt: 'Напиши промпт', lesson: 'Урок' };
 
 function dayProgress(day) {
   const done = day.exercises.filter((e) => store.exercise(e.id).status === 'passed').length;
@@ -137,6 +137,7 @@ function todayHtml(target) {
 }
 
 function renderHome() {
+  if (state.tracks[state.track].levels) { renderCourseHome(); return; }
   const target = continueTarget();
   const cont = todayHtml(target);
   const mods = state.tracks[state.track].modules;
@@ -209,6 +210,7 @@ function renderExercise(id) {
   if (!ref) { location.hash = '#/'; return; }
   const { day, idx } = ref;
   const ex = day.exercises[idx];
+  if (ex.type === 'lesson') { renderLesson(ref, ex); return; }
   const st = store.exercise(id);
   if (st.status === 'not_started') store.updateExercise(id, { status: 'in_progress' });
   const cur = store.get().current;
@@ -538,7 +540,9 @@ function currentEx() {
   const el = $app.querySelector('main.exercise');
   if (!el) return null;
   const ref = state.byId.get(el.dataset.ex);
-  return ref ? ref.day.exercises[ref.idx] : null;
+  if (!ref) return null;
+  const ex = ref.day.exercises[ref.idx];
+  return ex.type === 'lesson' && ex.do.kind === 'prompt' && (store.exercise(ex.id).screen || 0) >= 2 ? lessonPrompt(ex) : ex;
 }
 function rerender() { route(); }
 
@@ -574,6 +578,8 @@ async function onClick(e) {
     setTimeout(() => { b.textContent = was; b.classList.remove('done'); }, 1600);
     return;
   }
+  if (act.startsWith('pl-')) { onPlacement(act, b); return; }
+  if (act.startsWith('ls-')) { onLesson(act, b); return; }
   const ex = currentEx();
   if (!ex) return;
   const st = store.exercise(ex.id);
@@ -796,9 +802,243 @@ function onPromptInput(ta) {
   if (btn) btn.disabled = !promptReady(ex, ta.value) || state.busy;
 }
 
+// ------------------------------------------------------------------ курс за рівнями (трек ШІ, з 05.12.2026)
+// Курс → рівні → розділи → уроки. Урок (type: 'lesson') — рівно три екрани без гортання:
+// 1 «Ситуація» (виклик з вибором), 2 «Прийом» (одна ідея, було → стало), 3 «Твій хід» (промпт або вибір).
+const LEVEL_NAMES = ['Старт', 'Користувач', 'Впевнений', 'Профі'];
+function aiPath() { try { return parsePath(localStorage.getItem(PATH_KEY)); } catch { return null; } }
+function saveAiPath(p) { try { localStorage.setItem(PATH_KEY, JSON.stringify(p)); } catch { /* приватний режим — спитаємо ще раз */ } }
+const sectionDay = (id) => state.tracks.ai.days.find((d) => d.id === id) || null;
+
+/** Розділи треку в порядку шляху: спершу від стартового рівня вгору, потім нижчі (на повторення). */
+function pathSections(path) {
+  const lv = state.tracks.ai.levels;
+  const start = path ? path.start : 0;
+  const order = [...lv.filter((l) => l.n >= start), ...lv.filter((l) => l.n < start)];
+  return order.flatMap((l) => l.sections.map((s) => ({ ...s, level: l.n, day: s.file ? sectionDay(s.id) : null })));
+}
+/** Куди веде «Продовжити»: поточний урок, інакше перший невиконаний в обов'язкових розділах шляху. */
+function courseTarget() {
+  const cur = store.get().current;
+  if (cur && trackOf(cur.exerciseId) === 'ai') {
+    const { day, idx } = state.byId.get(cur.exerciseId);
+    if (store.exercise(cur.exerciseId).status !== 'passed') return { day, ex: day.exercises[idx] };
+  }
+  const secs = pathSections(aiPath()).filter((s) => s.day);
+  for (const pass of [false, true]) {
+    for (const s of secs) {
+      if (!pass && s.optional) continue;
+      const n = nextUnpassed(s.day);
+      if (n) return { day: s.day, ex: n };
+    }
+  }
+  return null;
+}
+
+function renderCourseHome() {
+  const tr = state.tracks.ai;
+  const path = aiPath();
+  const target = courseTarget();
+  const tabs = TRACKS.map((t) => `<button class="tab${t.key === state.track ? ' on' : ''}" role="tab" aria-selected="${t.key === state.track}" data-act="track" data-track="${t.key}" data-testid="track-${t.key}">${esc(t.title)}</button>`).join('');
+  let hero;
+  if (!path) {
+    hero = `<section class="c-hero" data-testid="no-path"><h2>З якого рівня почнеш?</h2><p class="muted">5 коротких питань — і курс підлаштується під тебе.</p><a class="btn primary big" href="#/level" data-testid="to-level">Визначити рівень · 1 хв</a></section>`;
+  } else if (target) {
+    const p = todayPortion(state.days, (id) => store.exercise(id), [target.ex]);
+    const fresh = store.exercise(target.ex.id).status === 'not_started';
+    hero = `<section class="c-hero" data-testid="today">
+      <p class="c-path">Твій шлях: <b>${LEVEL_NAMES[path.start]}</b> → <b>${LEVEL_NAMES[path.goal]}</b> · <a href="#/level" data-testid="change-level">змінити</a></p>
+      <p class="c-kicker">${esc(target.day.title)}</p>
+      <h2 class="c-next">${esc(target.ex.title)}</h2>
+      <p class="muted">${target.ex.minutes} хв · сьогодні ${p.doneMin} з ${p.goal} хв</p>
+      <a class="btn primary big" href="#/ex/${target.ex.id}" data-testid="continue">${fresh ? 'Почати урок' : 'Продовжити'}</a>
+    </section>`;
+  } else {
+    hero = `<section class="c-hero" data-testid="today"><h2>Усі готові уроки пройдено ✓</h2><p class="muted">Нові розділи з'являються щотижня. Можна повторити будь-який урок.</p></section>`;
+  }
+  const levels = tr.levels.map((l) => {
+    const inPath = path && l.n >= path.start && l.n <= path.goal;
+    const tag = !path ? '' : l.n < path.start ? '<span class="lv-tag">вже вмієш</span>' : l.n > path.goal ? '<span class="lv-tag">далі</span>' : '<span class="lv-tag on">твій шлях</span>';
+    const secs = l.sections.map((s) => {
+      const day = s.file ? sectionDay(s.id) : null;
+      if (!day) return `<li class="sec soon"><span class="sec-ico" aria-hidden="true">·</span><span class="sec-t">${esc(s.title)}<small>${esc(s.desc)}</small></span><span class="sec-m">скоро</span></li>`;
+      const pr = dayProgress(day);
+      const ico = pr.done === pr.total ? '✓' : pr.done ? '◐' : '○';
+      return `<li class="sec${pr.done === pr.total ? ' done' : ''}"><a href="#/s/${s.id}" data-testid="sec-${s.id}"><span class="sec-ico" aria-hidden="true">${ico}</span><span class="sec-t">${esc(s.title)}${s.optional ? ' <em>за бажанням</em>' : ''}<small>${esc(s.desc)}</small></span><span class="sec-m">${pr.done}/${pr.total}</span></a></li>`;
+    }).join('');
+    return `<section class="lv${inPath ? ' in-path' : ''}" data-testid="level-${l.n}"><h2 class="lv-h"><span class="lv-n">${l.n}</span>${esc(l.title)}${tag}</h2><p class="lv-who">${esc(l.who)}</p><ul class="secs">${secs}</ul></section>`;
+  }).join('');
+  $app.innerHTML = `
+    <header class="top"><div class="brand">Vmiko</div></header>
+    <nav class="tracks" role="tablist" aria-label="Трек">${tabs}</nav>
+    <main class="home course" data-track="ai">
+      ${hero}
+      ${levels}
+      <footer class="foot">
+        <div class="settings" data-testid="settings">
+          <button class="btn" data-act="export" data-testid="export">Зберегти прогрес у файл</button>
+          <button class="btn" data-act="import" data-testid="import">Відновити з файлу</button>
+        </div>
+        <button class="btn link" data-act="reset">Скинути прогрес</button>
+        <p class="sig">CoLaba Production</p>
+      </footer>
+    </main>`;
+}
+
+function renderSection(id) {
+  const day = state.tracks.ai && sectionDay(id);
+  if (!day) { location.hash = '#/'; return; }
+  if (state.track !== 'ai') setTrack('ai');
+  const p = dayProgress(day);
+  const next = nextUnpassed(day);
+  const items = day.exercises.map((e, i) => {
+    const st = store.exercise(e.id).status;
+    return `<li class="ex-item st-${st}"><a href="#/ex/${e.id}"><span class="ico" aria-hidden="true">${STATUS_ICON[st]}</span><span class="t">${i + 1}. ${esc(e.title)}${e.final ? ' ★' : ''}</span><span class="meta">${e.minutes} хв</span></a></li>`;
+  }).join('');
+  $app.innerHTML = `
+    <header class="top ex-top"><a class="back" href="#/" aria-label="До курсу">←</a><div class="ex-pos">${esc(day.module)}</div></header>
+    <main class="home section-page" data-testid="section">
+      <h1>${esc(day.title)}</h1>
+      <div class="progress" role="progressbar" aria-valuenow="${p.done}" aria-valuemax="${p.total}"><div style="width:${Math.round((p.done / p.total) * 100)}%"></div></div>
+      <p class="pmeta">${p.done} з ${p.total} уроків${day.optional ? ' · розділ за бажанням' : ''}</p>
+      ${next ? `<a class="btn primary big" href="#/ex/${next.id}" data-testid="sec-start">${p.done ? 'Продовжити' : 'Почати розділ'}</a>` : '<p class="ok-line">Розділ пройдено ✓</p>'}
+      <ol class="ex-list">${items}</ol>
+    </main>`;
+}
+
+// ---- тест рівня: 5 питань, по одному на екран, потім вибір цілі
+function renderPlacement() {
+  const tr = state.tracks.ai;
+  if (!tr || !tr.placement) { location.hash = '#/'; return; }
+  if (!state.place) state.place = { step: 0, answers: [], start: null };
+  const pl = state.place;
+  const Q = tr.placement;
+  let body;
+  if (pl.step < Q.length) {
+    const q = Q[pl.step];
+    body = `<p class="c-kicker">Питання ${pl.step + 1} з ${Q.length}</p><h1>${esc(q.q)}</h1>
+      <div class="options">${q.options.map((o, i) => `<button class="opt" data-act="pl-answer" data-i="${i}" data-testid="pl-opt">${esc(o)}</button>`).join('')}</div>`;
+  } else {
+    const start = pl.start;
+    const rec = recommendedGoal(start);
+    const goals = [];
+    for (let g = Math.max(start, 1); g <= 3; g++) goals.push(g);
+    body = `<p class="c-kicker">Твій рівень</p><h1>${start}. ${LEVEL_NAMES[start]}</h1>
+      <p class="ob-p">${esc(tr.levels[start].who)}. Почнемо звідси, а нижчі рівні лишаться відкритими для повторення.</p>
+      <h2 class="pl-h">До якого рівня хочеш дійти?</h2>
+      ${goals.map((g) => `<button class="ob-track${g === rec ? ' rec' : ''}" data-act="pl-goal" data-g="${g}" data-testid="pl-goal-${g}">${g === rec ? '<span class="ob-badge">Радимо</span>' : ''}<strong>${g}. ${LEVEL_NAMES[g]}</strong><span>${esc(tr.levels[g].who)}</span></button>`).join('')}`;
+  }
+  const dots = `<div class="dots" aria-hidden="true">${[...Q, 0].map((_, i) => `<span class="${i === pl.step ? 'on' : ''}"></span>`).join('')}</div>`;
+  $app.innerHTML = `<header class="top ex-top"><a class="back" href="#/" aria-label="До курсу">←</a><div class="ex-pos">Визначаємо рівень</div></header>
+    <main class="onboard placement" data-testid="placement">${dots}${body}</main>`;
+}
+function onPlacement(act, b) {
+  const pl = state.place;
+  if (!pl) return;
+  if (act === 'pl-answer') {
+    pl.answers[pl.step] = Number(b.dataset.i);
+    pl.step++;
+    if (pl.step >= state.tracks.ai.placement.length) pl.start = placementLevel(state.tracks.ai.placement, pl.answers);
+    renderPlacement();
+  } else if (act === 'pl-goal') {
+    saveAiPath({ start: pl.start, goal: Math.max(pl.start, Number(b.dataset.g)) });
+    state.place = null;
+    setTrack('ai');
+    location.hash = '#/';
+  }
+}
+
+// ---- урок на три екрани
+const LS_STEPS = ['Ситуація', 'Прийом', 'Твій хід'];
+/** Третій екран уроку як вправа «Напиши промпт»: той самий id, тож прогрес і наставник працюють без змін. */
+function lessonPrompt(ex) { return { ...ex.do, id: ex.id, title: ex.title, type: 'prompt', success: ex.success }; }
+function chatHtml(c) {
+  if (!c.bad) return '';
+  return `<div class="chat"><p class="bub me">${esc(c.bad)}</p>${c.badAnswer ? `<p class="bub ai">${esc(c.badAnswer)}</p>` : ''}</div>`;
+}
+/** Варіанти з миттєвою відповіддю: натиснув — одразу бачиш, чому так чи ні. */
+function pickHtml(ex, opts, chosen, act) {
+  const order = shuffled(opts.map((o, i) => [o, i]), ex.id + ':' + act);
+  return `<div class="options" role="radiogroup">${order.map(([o, i]) => {
+    const sel = chosen === i;
+    const cls = 'opt' + (sel ? (o.correct ? ' right' : ' wrong') : '');
+    return `<button class="${cls}" role="radio" aria-checked="${sel}" data-act="${act}" data-i="${i}">${md(o.text)}</button>${sel ? `<p class="explain ${o.correct ? 'right' : 'wrong'}">${md(o.explain)}</p>` : ''}`;
+  }).join('')}</div>`;
+}
+function lessonScreen(ex, st, screen) {
+  if (screen === 0) {
+    const c = ex.challenge;
+    const ok = st.c1 != null && c.options[st.c1] && c.options[st.c1].correct;
+    return `<p class="ls-text">${md(c.situation)}</p>${chatHtml(c)}<p class="ls-q">${md(c.question)}</p>${pickHtml(ex, c.options, st.c1, 'ls-c1')}
+      <div class="actions"><button class="btn primary big" data-act="ls-next" data-testid="ls-next" ${ok || st.status === 'passed' ? '' : 'disabled'}>Далі</button></div>`;
+  }
+  if (screen === 1) {
+    const t = ex.trick;
+    return `<h2 class="ls-rule">${md(t.rule)}</h2><p class="ls-text">${md(t.text)}</p>
+      ${t.before ? `<div class="ba"><p class="ba-l">Було</p><p class="ba-t bad">${esc(t.before)}</p><p class="ba-l">Стало</p><p class="ba-t good">${esc(t.after)}</p></div>` : ''}
+      ${t.result ? `<p class="ls-result">→ ${md(t.result)}</p>` : ''}
+      <div class="actions"><button class="btn" data-act="ls-prev">Назад</button><button class="btn primary" data-act="ls-next" data-testid="ls-next">${ex.do.kind === 'prompt' ? 'Спробую сам' : 'Перевір себе'}</button></div>`;
+  }
+  const d = ex.do;
+  if (d.kind === 'pick') {
+    return `<p class="ls-q">${md(d.question)}</p>${pickHtml(ex, d.options, st.choice, 'ls-pick')}
+      ${st.status === 'passed' ? '' : '<div class="actions"><button class="btn" data-act="ls-prev">Назад</button></div>'}`;
+  }
+  return `${promptBody(lessonPrompt(ex))}${st.status === 'passed' ? '' : '<div class="actions"><button class="btn link" data-act="ls-prev">← до прийому</button></div>'}`;
+}
+function renderLesson(ref, ex) {
+  const { day, idx } = ref;
+  const id = ex.id;
+  if (store.exercise(id).status === 'not_started') store.updateExercise(id, { status: 'in_progress' });
+  const cur = store.get().current;
+  if (!cur || cur.exerciseId !== id) store.setCurrent(day.id, id);
+  const st = store.exercise(id);
+  const passed = st.status === 'passed';
+  const screen = passed && st.screen == null ? 2 : Math.min(st.screen || 0, 2);
+  const next = day.exercises[idx + 1] || null;
+  const done = passed && screen === 2 ? `<section class="done" data-testid="done">
+      ${ex.badge ? `<div class="badge-ico" aria-hidden="true">★</div><p class="badge-title">${esc(ex.badge)}</p>` : '<p class="ok">✓ Урок пройдено</p>'}
+      ${ex.success ? `<p>${md(ex.success)}</p>` : ''}
+      ${next ? `<a class="btn primary big" href="#/ex/${next.id}" data-testid="next">Наступний урок</a>` : `<a class="btn primary big" href="#/" data-testid="next">До курсу</a>`}
+      <button class="btn link" data-act="ls-review">Переглянути урок спочатку</button>
+    </section>` : '';
+  $app.innerHTML = `
+    <header class="top ex-top">
+      <a class="back" href="#/s/${day.id}" aria-label="До розділу">←</a>
+      <div class="ex-pos">${esc(day.title)} · ${idx + 1}/${day.exercises.length}</div>
+    </header>
+    <div class="steps" aria-hidden="true">${LS_STEPS.map((s, i) => `<span class="${i < screen ? 'past' : i === screen ? 'on' : ''}">${s}</span>`).join('')}</div>
+    <main class="exercise lesson type-lesson" data-ex="${id}" data-screen="${screen}">
+      <p class="ls-kicker">${screen + 1} · ${LS_STEPS[screen]}</p>
+      ${screen === 0 ? `<h1>${esc(ex.title)}</h1>` : ''}
+      ${lessonScreen(ex, st, screen)}
+      ${done}
+    </main>`;
+  window.scrollTo(0, 0);
+}
+function onLesson(act, b) {
+  const el = $app.querySelector('main.lesson');
+  const ref = el && state.byId.get(el.dataset.ex);
+  if (!ref) return;
+  const ex = ref.day.exercises[ref.idx];
+  const st = store.exercise(ex.id);
+  const scr = Math.min(st.screen || 0, 2);
+  if (act === 'ls-next') store.updateExercise(ex.id, { screen: Math.min(scr + 1, 2) });
+  else if (act === 'ls-prev') store.updateExercise(ex.id, { screen: Math.max(scr - 1, 0) });
+  else if (act === 'ls-review') store.updateExercise(ex.id, { screen: 0 });
+  else if (act === 'ls-c1') store.updateExercise(ex.id, { c1: Number(b.dataset.i) });
+  else if (act === 'ls-pick') {
+    if (st.status === 'passed') return;
+    const i = Number(b.dataset.i);
+    const ok = !!(ex.do.options[i] && ex.do.options[i].correct);
+    store.updateExercise(ex.id, { choice: i, revealed: true, attempts: (st.attempts || 0) + 1, status: ok ? 'passed' : 'needs_retry', ...(ok ? { passedAt: new Date().toISOString() } : {}) });
+  }
+  rerender();
+}
+
 // ------------------------------------------------------------------ онбординг (3 екрани, лише для нового учня)
 const ONBOARD = [
-  { h: 'Vmiko — вчишся, коли робиш', p: 'Короткі вправи по 2–7 хвилин. Не лекції, а дія: читаєш одну думку — і одразу пробуєш сам.' },
+  { h: 'Vmiko — вчишся, коли робиш', p: 'Уроки по 3–5 хвилин, кожен на три екрани: ситуація, прийом, твоя спроба. Без лекцій і нескінченного гортання.' },
   { h: '30 хвилин на день — і не обовʼязково за раз', p: 'Можна зробити 5 хвилин, піти й повернутися ввечері. Усе зберігається на цьому пристрої, а головна покаже, скільки лишилось на сьогодні.' },
 ];
 function onboarded() { try { return !!localStorage.getItem(ONBOARD_KEY); } catch { return true; } }
@@ -813,7 +1053,7 @@ function renderOnboarding() {
       <button class="btn link" data-act="ob-skip" data-testid="ob-skip">Пропустити</button>`;
   } else {
     body = `<h1>З чого почнеш?</h1><p class="ob-p">Трек можна змінити будь-коли вгорі на головній.</p>
-      <button class="ob-track rec" data-act="ob-track" data-track="ai" data-testid="ob-track-ai"><span class="ob-badge">Почни з цього</span><strong>Спілкування з ШІ</strong><span>30 днів. Як отримувати від ШІ-асистентів точні й корисні відповіді — для роботи, навчання і побуту.</span></button>
+      <button class="ob-track rec" data-act="ob-track" data-track="ai" data-testid="ob-track-ai"><span class="ob-badge">Почни з цього</span><strong>Спілкування з ШІ</strong><span>Від першого запиту до профі. Короткий тест покаже, з якого рівня почати.</span></button>
       <button class="ob-track" data-act="ob-track" data-track="sql" data-testid="ob-track-sql"><strong>Дата-аналітик</strong><span>SQL просто в браузері, на справжній базі. Перший модуль — 12 днів.</span></button>`;
   }
   $app.innerHTML = `<header class="top"><div class="brand">Vmiko</div></header>
@@ -823,6 +1063,7 @@ function finishOnboarding(trackKey) {
   try { localStorage.setItem(ONBOARD_KEY, new Date().toISOString()); } catch { /* приватний режим — покажемо ще раз, не страшно */ }
   setTrack(trackKey);
   state.onboardStep = 0;
+  if (state.tracks[trackKey].levels && !aiPath()) { location.hash = '#/level'; return; }
   if (location.hash && location.hash !== '#/') location.hash = '#/'; else rerender();
 }
 
@@ -844,12 +1085,15 @@ function route() {
   const h = location.hash || '#/';
   const m = /^#\/ex\/([\w-]+)/.exec(h);
   // новий учень на головній — спершу онбординг (пряме посилання на вправу відкриваємо одразу)
-  if (!m && !h.startsWith('#/library') && needsOnboarding(onboarded(), store.get().exercises)) { renderOnboarding(); return; }
+  if (!m && !h.startsWith('#/library') && !h.startsWith('#/level') && needsOnboarding(onboarded(), store.get().exercises)) { renderOnboarding(); return; }
   // зберегти позицію курсора редактора при перерендері
   const ta = $app.querySelector('textarea.sql, textarea.prm');
   const sel = ta && document.activeElement === ta ? [ta.selectionStart, ta.selectionEnd] : null;
   if (m && state.byId.has(m[1]) && trackOf(m[1]) !== state.track) setTrack(trackOf(m[1]));
+  const sm = /^#\/s\/([\w-]+)/.exec(h);
   if (m) renderExercise(m[1]);
+  else if (h.startsWith('#/level')) renderPlacement();
+  else if (sm) renderSection(sm[1]);
   else if (h.startsWith('#/library')) renderLibrary();
   else renderHome();
   if (sel) { const t2 = $app.querySelector('textarea.sql, textarea.prm'); if (t2) { t2.focus(); t2.setSelectionRange(sel[0], sel[1]); } }
@@ -963,8 +1207,10 @@ async function boot() {
   const getJson = (f) => fetch(f).then((r) => { if (!r.ok) throw new Error(`${f}: HTTP ${r.status}`); return r.json(); });
   await Promise.all(TRACKS.map(async (t) => {
     const index = await getJson(t.index);
-    const days = await Promise.all(index.days.map((d) => getJson(d.file)));
-    state.tracks[t.key] = { ...t, moduleTitle: index.module || index.track, modules: index.modules || null, days };
+    // Формат «рівні → розділи → уроки» (трек ШІ з 05.12.2026): днями рушія стають розділи, у яких є файл.
+    const files = index.format === 'levels' ? index.levels.flatMap((l) => l.sections.filter((s) => s.file).map((s) => s.file)) : index.days.map((d) => d.file);
+    const days = await Promise.all(files.map((f) => getJson(f)));
+    state.tracks[t.key] = { ...t, moduleTitle: index.module || index.track, modules: index.modules || null, days, levels: index.levels || null, placement: index.placement || null };
     days.forEach((day) => day.exercises.forEach((e, idx) => state.byId.set(e.id, { day, idx, track: t.key })));
   }));
   let saved = null;

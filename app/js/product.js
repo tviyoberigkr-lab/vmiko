@@ -148,3 +148,46 @@ export async function flushQueue({ endpoint, apikey, fetchFn }) {
     return { sent: 0, status: r.status };
   } catch { return { sent: 0 }; } finally { flushing = false; }
 }
+
+// ------------------------------------------------------------------ курс за рівнями (трек ШІ, з 05.12.2026)
+/** Шлях учня в треку ШІ: { start, goal } — рівні 0…3. Налаштування пристрою, не прогрес. */
+export const PATH_KEY = 'vmiko:ai-path';
+export const MAX_LEVEL = 3;
+
+/**
+ * Стартовий рівень за міні-тестом. answers[i] — індекс обраного варіанта на питання i.
+ * Питання з self: true — самооцінка (індекс = рівень 0…3). Решта мають level (1…3) і correct.
+ * Рівень знань — найвищий L, для якого правильні ВСІ питання рівня ≤ L. Результат — менше з двох:
+ * хто ніколи не користувався, починає з 0, навіть якщо вгадав; хто «щодня», але плутає основи, — з основ.
+ */
+export function placementLevel(placement, answers) {
+  let self = MAX_LEVEL;
+  const byLevel = new Map();
+  placement.forEach((q, i) => {
+    const a = answers[i];
+    if (q.self) { if (Number.isInteger(a)) self = Math.max(0, Math.min(MAX_LEVEL, a)); return; }
+    const ok = a === q.correct;
+    byLevel.set(q.level, (byLevel.get(q.level) ?? true) && ok);
+  });
+  let know = 0;
+  for (let L = 1; L <= MAX_LEVEL; L++) {
+    if (!byLevel.has(L)) { know = L; continue; }
+    if (byLevel.get(L)) know = L; else break;
+  }
+  return Math.min(self, know);
+}
+
+/** Рекомендована ціль: «Впевнений» для тих, хто нижче, інакше «Профі». */
+export function recommendedGoal(start) {
+  return start < 2 ? 2 : MAX_LEVEL;
+}
+
+/** Прочитати/перевірити збережений шлях. Повертає null, якщо його немає або він зіпсований. */
+export function parsePath(raw) {
+  try {
+    const p = typeof raw === 'string' ? JSON.parse(raw) : raw;
+    if (!p || !Number.isInteger(p.start) || !Number.isInteger(p.goal)) return null;
+    if (p.start < 0 || p.start > MAX_LEVEL || p.goal < p.start || p.goal > MAX_LEVEL) return null;
+    return { start: p.start, goal: p.goal };
+  } catch { return null; }
+}
